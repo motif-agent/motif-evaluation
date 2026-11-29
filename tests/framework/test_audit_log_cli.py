@@ -5,12 +5,12 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.generate import generate
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.ext.audit_jsonl import JsonlAuditSink
-from agent.sdk import (
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.ext.audit_jsonl import JsonlAuditSink
+from motif.agent.sdk import (
     AssuranceRegistry,
     Context,
     PolicyLayer,
@@ -57,7 +57,12 @@ def write_audit_log(log: Path) -> None:
         security=SecurityConfig.development(),
         audit=JsonlAuditSink(log, durable=False),
     )
-    asyncio.run(refund_agent(runtime.context("refund-1"), "환불 되나요"))
+
+    async def run_once() -> None:
+        async with runtime.run("refund-1") as context:
+            await refund_agent(context, "환불 되나요")
+
+    asyncio.run(run_once())
 
 
 def test_an_audit_log_written_by_the_real_sink_is_scored_by_the_cli(tmp_path: Path) -> None:

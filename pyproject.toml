@@ -19,7 +19,7 @@ classifiers = [
 Repository = "https://github.com/motif-agent/motif-evaluation"
 
 [project.optional-dependencies]
-# 프레임워크(agent) import 는 motif/evaluation/adapters/agent_base_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
+# 프레임워크(motif.agent) import 는 motif/evaluation/adapters/motif_agent_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
 deepeval = ["deepeval>=4"]
 ragas = ["ragas>=0.4", "rapidfuzz>=3"]
 
@@ -56,7 +56,7 @@ namespace_packages = true
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["agent", "agent.*"]
+module = ["motif.agent", "motif.agent.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

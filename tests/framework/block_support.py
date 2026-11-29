@@ -1,12 +1,12 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.repository.search import SearchProvider
-from agent.blocks.repository.sql import SqlProvider
-from agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.repository.search import SearchProvider
+from motif.agent.blocks.repository.sql import SqlProvider
+from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
-from motif.evaluation.adapters.agent_base_runtime import (
+from motif.evaluation.adapters.motif_agent_runtime import (
     BlockArguments,
     BlockTarget,
     EvaluationCollector,
@@ -27,7 +27,7 @@ def build_runtime(
         adapters=collector.recorded({p.route: p.adapter for p in providers}),
         security=SecurityConfig.development(),
         observers=[collector],
-        tools=tools,
+        registered=tools,
     )
 
 

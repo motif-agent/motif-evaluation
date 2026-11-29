@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 pytest.importorskip("deepeval")
 
 from collected_runs import (

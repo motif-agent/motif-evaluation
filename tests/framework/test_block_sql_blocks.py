@@ -5,13 +5,13 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 pytest.importorskip("sqlglot")
 
-from agent.blocks.query_sql import query_sql
-from agent.blocks.repository.sql import SqlProvider, SqlQuery
-from agent.blocks.text_to_sql import SqlPolicy, text_to_sql
 from block_support import scripted_model, target_for
+from motif.agent.blocks.query_sql import query_sql
+from motif.agent.blocks.repository.sql import SqlProvider, SqlQuery
+from motif.agent.blocks.text_to_sql import SqlPolicy, text_to_sql
 
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase

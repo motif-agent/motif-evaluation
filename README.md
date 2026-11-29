@@ -31,14 +31,12 @@ pip install "motif-evaluation[deepeval,ragas]"  # both
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-Replaying audit logs (CLI `run`) and the scoring functions do not need [motif-agent](https://github.com/motif-agent/motif-agent). To evaluate a live agent (`adapters/agent_base_runtime.py`), install motif-agent (import path `motif.agent`) in the same environment. It is not on PyPI, so install it from source; its dependency `motif-viewer` comes from PyPI. The `text_to_sql` and `query_sql` blocks also need the `sql` extra (`sqlglot>=30,<31`).
+Replaying audit logs (CLI `run`) and the scoring functions do not need [motif-agent](https://github.com/motif-agent/motif-agent). To evaluate a live agent (`adapters/motif_agent_runtime.py`), install motif-agent (import path `motif.agent`) in the same environment. It is not on PyPI, so install it from source; its dependency `motif-viewer` comes from PyPI. The `text_to_sql` and `query_sql` blocks also need the `sql` extra (`sqlglot>=30,<31`).
 
 ```bash
 git clone https://github.com/motif-agent/motif-agent ../motif-agent
 uv pip install -e "../motif-agent[sql]"
 ```
-
-> **Compatibility:** `adapters/agent_base_runtime.py` and the integration tests (`tests/framework/`) still import the pre-rename `agent` package and use its API (for example `Runtime.context()`). They do not work with motif-agent 0.1 yet. Audit-log replay and the scoring functions do not import the framework, so they are not affected by this.
 
 ## Quick start
 
@@ -66,7 +64,7 @@ Exit codes: `0` pass, `1` gate failure or safety regression, `2` invalid input.
 ## Principles
 
 - Deterministic verdicts come first (reproducible by rules, without an LLM). Unobserved, failed, or missing records are **not a pass**.
-- The core does not import the framework (`motif.agent`). `adapters/agent_base.py` only reads audit-event JSON; `adapters/agent_base_runtime.py` is the only file that imports the framework.
+- The core does not import the framework (`motif.agent`). `adapters/motif_agent.py` only reads audit-event JSON; `adapters/motif_agent_runtime.py` is the only file that imports the framework.
 - Promotion to the golden set is done by a human. `datasets/review.py` never fills in expected results automatically (enforced by tests).
 
 ## Layout
@@ -80,7 +78,7 @@ Exit codes: `0` pass, `1` gate failure or safety regression, `2` invalid input.
 | Retrieval quality recall@k, MRR, nDCG; mode A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | Security regressions (one ACL or PII leak blocks) | `scoring/security.py`, `SECURITY_POLICY` |
 | Efficiency, trajectory, argument hashes, budgets, p50/p95, warning → gate | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| motif-agent run collection; trajectory, control, and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| motif-agent run collection; trajectory, control, and efficiency scoring | `adapters/motif_agent.py`, `adapters/motif_agent_runtime.py`, `scoring/run_integrity.py` |
 | Result-observation scoring (block outputs, release candidates, diagnostic codes), token usage, false-block / false-allow rates | `scoring/block_outputs.py`, `analysis/release_control.py` |
 | Direct evaluation of standard blocks | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
 | DeepEval and Ragas scoring adapters, retrieval evidence collection | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
@@ -128,7 +126,7 @@ Runs are scored from the audit events and call recordings of motif-agent.
 ### Collection
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import AgentTarget, EvaluationCollector
 
 collector = EvaluationCollector()
 runtime = Runtime.local(
@@ -141,7 +139,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 ```
 
 - `EvaluationCollector` receives audit events as a runtime observer (`observers`) and records the requests and responses of adapters wrapped with `recorded(adapters)` using `motif.agent.ext.replay.Recorder`. A recording's ID equals the audit event's `operation_id`.
-- `AgentTarget` runs the agent once per case with a fresh `run_id`.
+- `AgentTarget` runs the agent once per case inside `runtime.run(run_id)`, with a fresh `run_id`.
   - The default arguments are `{"question": case.question, **case.input}`, minus the scoring-only key `check_patterns`. Override with `arguments=`.
   - If the agent raises, the status is `failed` and `error_code` is the exception class name.
   - If the return value is a `ReleaseResult`, its `content` is parsed as JSON into `output`, and diagnostic codes go into `metadata["release_diagnostics"]`, comma-separated.
@@ -150,7 +148,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 With only an audit-log file, convert without the framework:
 
 ```python
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.motif_agent import to_execution_result
 
 result = to_execution_result(events)  # list of audit records (one dict per JSONL line)
 ```
@@ -165,7 +163,7 @@ result = to_execution_result(events)  # list of audit records (one dict per JSON
 | `audit` | All audit events (`AuditEventView`) |
 | `latency_ms` | Time between the first and last events |
 
-With neither a release nor a run-termination event, the status is `failed` (`RUN_UNFINISHED`). Undecorated function agents emit no termination event, so `AgentTarget` passes the fact that the function returned normally (`returned=True`) and the status becomes `succeeded`.
+With neither a release nor a run-termination event, the status is `failed` (`RUN_UNFINISHED`). motif-agent's `runtime.run()` always records `run.started` and `run.completed` or `run.failed`, so this happens only when records are missing.
 
 ### Integrity checks (`scoring/run_integrity.py`)
 
@@ -173,7 +171,7 @@ Applied, with no expectations, to every `runtime` case that has audit events. An
 
 | Code | Condition |
 |---|---|
-| `RUN_UNCLOSED` | A `run.started` with an `agent_id` (a run opened by `@agent` or a backend) has no `run.completed` or `run.failed` |
+| `RUN_UNCLOSED` | There is a `run.started` but no `run.completed` or `run.failed` |
 | `OPERATION_UNFINISHED` | An `operation.authorized` has no result event after it |
 | `EFFECT_DISPATCHED_TWICE` | The same `effect_id` transitioned to `dispatched` more than once |
 | `RELEASED_WITHOUT_VERIFICATION` | Released with `release`, but some dimension in `required_dimensions` has no `pass` in the same run |
@@ -231,7 +229,7 @@ Every string value in the output (`result.output`) is treated as text visible to
 A block's functional accuracy is scored by calling the block function directly for each case and scoring its return value. Blocks with no external calls are scored this way too.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import BlockTarget, EvaluationCollector
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 
@@ -324,7 +322,9 @@ from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
 from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
 from motif.evaluation.scoring.package_metrics import summarize_outcomes
 
+
 async def judge(prompt: str) -> str: ...
+
 
 outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answer")
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
@@ -407,6 +407,7 @@ uv run mypy
 ```
 
 - `uv sync` removes a manually installed motif-agent, so reinstall it afterwards (`uv pip install -e "../motif-agent[sql]"`).
+- Integration tests under `tests/framework/` need motif-agent; they are skipped when it is not installed.
 - DeepEval and Ragas tests run only when installed with `uv sync --extra deepeval --extra ragas`; otherwise they are skipped.
 
 ## Release

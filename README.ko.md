@@ -31,14 +31,12 @@ pip install "motif-evaluation[deepeval,ragas]"  # 둘 다
 
 import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지). 이 문서의 모듈 경로(`adapters/...`, `scoring/...`)는 모두 `motif/evaluation/` 기준이다.
 
-감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 [motif-agent](https://github.com/motif-agent/motif-agent)가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) motif-agent(import 경로 `motif.agent`)를 같은 환경에 설치한다. PyPI에 없으므로 소스에서 설치하며, 의존성 `motif-viewer`는 PyPI에서 받는다. `text_to_sql`·`query_sql` 블록은 `sql` extra(`sqlglot>=30,<31`)도 필요하다.
+감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 [motif-agent](https://github.com/motif-agent/motif-agent)가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/motif_agent_runtime.py`) motif-agent(import 경로 `motif.agent`)를 같은 환경에 설치한다. PyPI에 없으므로 소스에서 설치하며, 의존성 `motif-viewer`는 PyPI에서 받는다. `text_to_sql`·`query_sql` 블록은 `sql` extra(`sqlglot>=30,<31`)도 필요하다.
 
 ```bash
 git clone https://github.com/motif-agent/motif-agent ../motif-agent
 uv pip install -e "../motif-agent[sql]"
 ```
-
-> **호환성:** `adapters/agent_base_runtime.py`와 연동 테스트(`tests/framework/`)는 아직 이름이 바뀌기 전의 `agent` 패키지를 import하고 그 API(예: `Runtime.context()`)를 쓴다. motif-agent 0.1에서는 아직 동작하지 않는다. 감사 로그 재생과 채점 함수는 프레임워크를 import하지 않으므로 이 문제와 관계없다.
 
 ## 빠른 시작
 
@@ -66,7 +64,7 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 ## 원칙
 
 - 판정은 결정적인 것이 먼저다(LLM 없이 규칙으로 재현). 미확인·실행 실패·누락된 기록은 **통과가 아니다**.
-- 코어는 프레임워크(`motif.agent`)를 import하지 않는다. `adapters/agent_base.py`는 감사 이벤트 JSON만 읽고, 프레임워크를 import하는 파일은 `adapters/agent_base_runtime.py` 하나다.
+- 코어는 프레임워크(`motif.agent`)를 import하지 않는다. `adapters/motif_agent.py`는 감사 이벤트 JSON만 읽고, 프레임워크를 import하는 파일은 `adapters/motif_agent_runtime.py` 하나다.
 - 골든셋 승격은 사람이 한다. `datasets/review.py`는 기대 결과를 자동으로 채우지 않는다(테스트로 강제).
 
 ## 구성
@@ -80,7 +78,7 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 | 검색 품질 recall@k·MRR·nDCG, 모드 A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | 보안 회귀(ACL·PII 누출 1건이면 차단) | `scoring/security.py`, `SECURITY_POLICY` |
 | 효율·궤적·인자 해시·예산, p50/p95, 경고→게이트 | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| motif-agent 실행 수집, 궤적·통제·효율 채점 | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| motif-agent 실행 수집, 궤적·통제·효율 채점 | `adapters/motif_agent.py`, `adapters/motif_agent_runtime.py`, `scoring/run_integrity.py` |
 | 결과 관측값 채점(블록 출력·송출 후보·진단 코드), 토큰 사용량, 오차단·오답 유출 집계 | `scoring/block_outputs.py`, `analysis/release_control.py` |
 | 표준 블록 직접 호출 평가 | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
 | DeepEval·Ragas 채점 어댑터, 검색 근거 수집 | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
@@ -128,7 +126,7 @@ motif-agent의 감사 이벤트와 호출 녹화본으로 실행을 채점한다
 ### 수집
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import AgentTarget, EvaluationCollector
 
 collector = EvaluationCollector()
 runtime = Runtime.local(
@@ -141,7 +139,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 ```
 
 - `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 `motif.agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
-- `AgentTarget`은 케이스마다 새 `run_id`로 에이전트를 한 번 실행한다.
+- `AgentTarget`은 케이스마다 새 `run_id`로 `runtime.run(run_id)` 안에서 에이전트를 한 번 실행한다.
   - 인자는 기본으로 `{"question": case.question, **case.input}`이며, 채점 전용 키 `check_patterns`는 뺀다. `arguments=`로 바꿀 수 있다.
   - 에이전트가 예외를 던지면 상태는 `failed`, `error_code`는 예외 클래스 이름이다.
   - 반환값이 `ReleaseResult`면 `content`를 JSON으로 읽어 `output`에 넣고, 진단 코드는 `metadata["release_diagnostics"]`에 쉼표로 넣는다.
@@ -150,7 +148,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 감사 로그 파일만 있을 때는 프레임워크 없이 변환한다.
 
 ```python
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.motif_agent import to_execution_result
 
 result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 목록
 ```
@@ -165,7 +163,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 | `audit` | 감사 이벤트 전체(`AuditEventView`) |
 | `latency_ms` | 첫 이벤트와 마지막 이벤트의 시각 차 |
 
-송출도 실행 종료 이벤트도 없으면 `failed`(`RUN_UNFINISHED`)다. 데코레이터 없는 함수 에이전트는 종료 이벤트를 남기지 않으므로, `AgentTarget`은 함수가 정상 반환했다는 사실(`returned=True`)을 넘겨 `succeeded`로 둔다.
+송출도 실행 종료 이벤트도 없으면 `failed`(`RUN_UNFINISHED`)다. motif-agent의 `runtime.run()`은 항상 `run.started`와 `run.completed`·`run.failed`를 남기므로, 기록이 빠졌을 때만 이렇게 된다.
 
 ### 무결성 검사 (`scoring/run_integrity.py`)
 
@@ -173,7 +171,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 
 | 코드 | 조건 |
 |---|---|
-| `RUN_UNCLOSED` | `agent_id`가 있는 `run.started`(`@agent`·백엔드가 연 실행)에 `run.completed`·`run.failed`가 없다 |
+| `RUN_UNCLOSED` | `run.started`는 있는데 `run.completed`·`run.failed`가 없다 |
 | `OPERATION_UNFINISHED` | `operation.authorized` 뒤에 결과 이벤트가 없다 |
 | `EFFECT_DISPATCHED_TWICE` | 같은 `effect_id`가 `dispatched`로 두 번 이상 전이했다 |
 | `RELEASED_WITHOUT_VERIFICATION` | `release`로 송출했는데 `required_dimensions` 중 같은 실행에서 `pass`가 없는 차원이 있다 |
@@ -231,7 +229,7 @@ runtime = Runtime.local(
 블록의 기능 정확도는 블록 함수를 케이스마다 직접 호출해 반환값으로 채점한다. 외부 호출이 없는 블록도 이 방법으로 채점한다.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import BlockTarget, EvaluationCollector
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 
@@ -324,7 +322,9 @@ from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
 from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
 from motif.evaluation.scoring.package_metrics import summarize_outcomes
 
+
 async def judge(prompt: str) -> str: ...
+
 
 outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answer")
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
@@ -407,6 +407,7 @@ uv run mypy
 ```
 
 - `uv sync`는 수동으로 설치한 motif-agent를 지우므로 그 뒤에 다시 설치한다(`uv pip install -e "../motif-agent[sql]"`).
+- `tests/framework/`의 연동 시험은 motif-agent가 필요하며, 없으면 건너뛴다.
 - DeepEval·Ragas 시험은 `uv sync --extra deepeval --extra ragas`로 설치했을 때만 돌고, 없으면 건너뛴다.
 
 ## 배포

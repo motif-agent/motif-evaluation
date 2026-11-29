@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.motif_agent import to_execution_result
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import EvidenceView, ExecutionResult, StepSummary
 from motif.evaluation.scoring.package_metrics import (

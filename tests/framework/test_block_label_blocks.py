@@ -4,19 +4,19 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.classify import Label, classify, classify_batch
-from agent.blocks.extract import EntityType, extract
-from agent.blocks.link_entity import link_entity
-from agent.blocks.mask_pii import mask_pii
-from agent.blocks.normalize import normalize
-from agent.blocks.repository.master import MasterProvider, MasterQuery
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.resolve_date import resolve_date
-from agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
+from motif.agent.blocks.classify import Label, classify, classify_batch
+from motif.agent.blocks.extract import EntityType, extract
+from motif.agent.blocks.link_entity import link_entity
+from motif.agent.blocks.mask_pii import mask_pii
+from motif.agent.blocks.normalize import normalize
+from motif.agent.blocks.repository.master import MasterProvider, MasterQuery
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.resolve_date import resolve_date
+from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
-from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import BlockTarget, EvaluationCollector
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 from motif.evaluation.scoring.blocks.labels import (

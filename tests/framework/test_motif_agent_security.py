@@ -3,13 +3,13 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.mask_pii import mask_pii
-from agent.blocks.repository.search import SearchProvider, SearchRequest
-from agent.blocks.retrieve import retrieve
-from agent.core.principal import PrincipalContext, PrincipalRef
-from agent.sdk import (
+from motif.agent.blocks.mask_pii import mask_pii
+from motif.agent.blocks.repository.search import SearchProvider, SearchRequest
+from motif.agent.blocks.retrieve import retrieve
+from motif.agent.core.principal import PrincipalContext, PrincipalRef
+from motif.agent.sdk import (
     AssuranceRegistry,
     Context,
     PolicyLayer,
@@ -18,9 +18,9 @@ from agent.sdk import (
     SecurityConfig,
     agent,
 )
-from agent.sdk.runtime import DEFAULT_PRINCIPAL
+from motif.agent.sdk.runtime import DEFAULT_PRINCIPAL
 
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.motif_agent_runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.analysis.aggregate import summarize
 from motif.evaluation.analysis.runner import run_cases
 from motif.evaluation.contracts.case import EvaluationCase

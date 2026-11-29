@@ -308,7 +308,7 @@ def group_by_run(records: Iterable[Mapping[str, Any]]) -> dict[str, list[Mapping
     for record in records:
         run_id = record.get("run_id")
         if not isinstance(run_id, str) or not run_id:
-            raise ValueError("adapters/agent_base.py: run_id: every audit record needs a run_id")
+            raise ValueError("adapters/motif_agent.py: run_id: every audit record needs a run_id")
         grouped.setdefault(run_id, []).append(record)
     return grouped
 
@@ -321,6 +321,6 @@ class AuditReplayTarget:
         events = self._events_by_run.get(case.case_id)
         if not events:
             raise KeyError(
-                f"adapters/agent_base.py: run '{case.case_id}': no audit events recorded"
+                f"adapters/motif_agent.py: run '{case.case_id}': no audit events recorded"
             )
         return to_execution_result(events)

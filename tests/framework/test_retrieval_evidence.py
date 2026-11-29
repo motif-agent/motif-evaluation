@@ -1,6 +1,6 @@
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
 from collected_runs import (
     ANSWER_TEXT,
