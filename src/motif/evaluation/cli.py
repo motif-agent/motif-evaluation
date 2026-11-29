@@ -118,7 +118,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="motif-eval")
+    parser = argparse.ArgumentParser(prog="motif-evaluation")
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--cases", type=Path, required=True)

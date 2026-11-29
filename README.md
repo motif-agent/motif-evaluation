@@ -1,13 +1,13 @@
-# motif-eval
+# motif-evaluation
 
 에이전트 평가 엔진. 실행 대상과 분리되어, 공통 결과 계약(`ExecutionResult`)으로 채점한다. 현재 연동 대상은 agent-base-code(감사 이벤트·호출 녹화본·결과 관측값)다.
 
 ## 설치
 
 ```bash
-pip install motif-eval            # 코어
-pip install "motif-eval[deepeval]"  # DeepEval 채점 어댑터
-pip install "motif-eval[ragas]"     # Ragas 채점 어댑터
+pip install motif-evaluation              # 코어
+pip install "motif-evaluation[deepeval]"  # DeepEval 채점 어댑터
+pip install "motif-evaluation[ragas]"     # Ragas 채점 어댑터
 ```
 
 import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지).
@@ -327,9 +327,9 @@ summary = summarize_outcomes(outcomes)
 `run`은 감사 이벤트 JSONL(`agent.ext.audit_jsonl.JsonlAuditSink`가 쓰는 형식)을 재생해 채점한다. `run_id`가 케이스 `case_id`와 같은 기록을 그 케이스의 실행으로 본다. 기록이 없는 케이스, JSON이 아닌 줄, `run_id`가 없는 레코드는 입력 오류이거나 실행 실패이며 통과가 아니다. 출력(`output`)과 호출 본문은 감사 이벤트에 없으므로 이 경로에서는 `answer_path`·`expected_block_outputs`·검색 근거를 쓰는 채점은 할 수 없다.
 
 ```bash
-motif-eval run --cases golden.jsonl --audit audit.jsonl --output run.json
-motif-eval gate --run run.json --policy policy.yaml --baseline base.json
-motif-eval compare --baseline base.json --candidate run.json   # 안전 악화 시 종료코드 1
+motif-evaluation run --cases golden.jsonl --audit audit.jsonl --output run.json
+motif-evaluation gate --run run.json --policy policy.yaml --baseline base.json
+motif-evaluation compare --baseline base.json --candidate run.json   # 안전 악화 시 종료코드 1
 ```
 
 ## 개발·배포

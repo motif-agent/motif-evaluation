@@ -21,7 +21,7 @@ from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult, Status
 
-READER = "motif-eval"
+READER = "motif-evaluation"
 RECORDING_RETENTION = timedelta(days=1)
 
 AgentFunction = Callable[..., Awaitable[Any]]

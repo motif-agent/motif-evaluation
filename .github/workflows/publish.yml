@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/motif-eval
+      url: https://pypi.org/p/motif-evaluation
     permissions:
       id-token: write  # PyPI Trusted Publishing
     steps:

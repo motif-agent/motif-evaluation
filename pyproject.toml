@@ -1,5 +1,5 @@
 [project]
-name = "motif-eval"
+name = "motif-evaluation"
 version = "0.1.0"
 description = "에이전트 평가 엔진: 공통 결과 계약·결정적 채점·게이트·실험 비교"
 readme = "README.md"
@@ -24,7 +24,7 @@ deepeval = ["deepeval>=4"]
 ragas = ["ragas>=0.4", "rapidfuzz>=3"]
 
 [project.scripts]
-motif-eval = "motif.evaluation.cli:main"
+motif-evaluation = "motif.evaluation.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]

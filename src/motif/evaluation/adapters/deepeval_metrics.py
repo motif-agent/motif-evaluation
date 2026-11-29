@@ -31,7 +31,7 @@ from motif.evaluation.scoring.package_metrics import (  # noqa: E402
 )
 
 PACKAGE = "deepeval"
-JUDGE_MODEL_NAME = "motif-eval-judge"
+JUDGE_MODEL_NAME = "motif-evaluation-judge"
 LLM_ONLY_MODE: Final = "llm"
 MODULE = "adapters/deepeval_metrics.py"
 
