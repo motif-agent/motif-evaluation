@@ -31,11 +31,14 @@ pip install "motif-evaluation[deepeval,ragas]"  # 둘 다
 
 import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지). 이 문서의 모듈 경로(`adapters/...`, `scoring/...`)는 모두 `motif/evaluation/` 기준이다.
 
-감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 motif-agent가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) motif-agent(`agent` 패키지)를 같은 환경에 설치한다. `text_to_sql`·`query_sql` 블록은 `sqlglot>=30`(`motif-agent[sql]`)도 필요하다. 소스에서 설치할 때:
+감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 [motif-agent](https://github.com/motif-agent/motif-agent)가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) motif-agent(import 경로 `motif.agent`)를 같은 환경에 설치한다. PyPI에 없으므로 소스에서 설치하며, 의존성 `motif-viewer`는 PyPI에서 받는다. `text_to_sql`·`query_sql` 블록은 `sql` extra(`sqlglot>=30,<31`)도 필요하다.
 
 ```bash
-uv pip install -e ../motif-viewer -e ../motif-agent
+git clone https://github.com/motif-agent/motif-agent ../motif-agent
+uv pip install -e "../motif-agent[sql]"
 ```
+
+> **호환성:** `adapters/agent_base_runtime.py`와 연동 테스트(`tests/framework/`)는 아직 이름이 바뀌기 전의 `agent` 패키지를 import하고 그 API(예: `Runtime.context()`)를 쓴다. motif-agent 0.1에서는 아직 동작하지 않는다. 감사 로그 재생과 채점 함수는 프레임워크를 import하지 않으므로 이 문제와 관계없다.
 
 ## 빠른 시작
 
@@ -55,7 +58,7 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 
 종료 코드: `0` 통과, `1` 게이트 불합격 또는 안전 악화, `2` 입력 오류.
 
-`run`이 읽는 감사 이벤트는 `agent.ext.audit_jsonl.JsonlAuditSink`가 쓰는 형식이다. `run_id`가 케이스 `case_id`와 같은 기록을 그 케이스의 실행으로 본다.
+`run`이 읽는 감사 이벤트는 `motif.agent.ext.audit_jsonl.JsonlAuditSink`가 쓰는 형식이다. `run_id`가 케이스 `case_id`와 같은 기록을 그 케이스의 실행으로 본다.
 
 - 기록이 없는 케이스, JSON이 아닌 줄, `run_id`가 없는 레코드는 입력 오류이거나 실행 실패이며 통과가 아니다.
 - 출력(`output`)과 호출 본문은 감사 이벤트에 없다. 그래서 이 경로에서는 `answer_path`·`expected_block_outputs`·검색 근거를 쓰는 채점을 할 수 없다. 이런 채점은 [실행 중인 에이전트를 직접 평가](#수집)할 때 쓴다.
@@ -63,7 +66,7 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 ## 원칙
 
 - 판정은 결정적인 것이 먼저다(LLM 없이 규칙으로 재현). 미확인·실행 실패·누락된 기록은 **통과가 아니다**.
-- 코어는 프레임워크(`agent`)를 import하지 않는다. `adapters/agent_base.py`는 감사 이벤트 JSON만 읽고, 프레임워크를 import하는 파일은 `adapters/agent_base_runtime.py` 하나다.
+- 코어는 프레임워크(`motif.agent`)를 import하지 않는다. `adapters/agent_base.py`는 감사 이벤트 JSON만 읽고, 프레임워크를 import하는 파일은 `adapters/agent_base_runtime.py` 하나다.
 - 골든셋 승격은 사람이 한다. `datasets/review.py`는 기대 결과를 자동으로 채우지 않는다(테스트로 강제).
 
 ## 구성
@@ -137,7 +140,7 @@ target = AgentTarget(runtime, support_agent, collector)
 run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
 ```
 
-- `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 motif-agent의 `agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
+- `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 `motif.agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
 - `AgentTarget`은 케이스마다 새 `run_id`로 에이전트를 한 번 실행한다.
   - 인자는 기본으로 `{"question": case.question, **case.input}`이며, 채점 전용 키 `check_patterns`는 뺀다. `arguments=`로 바꿀 수 있다.
   - 에이전트가 예외를 던지면 상태는 `failed`, `error_code`는 예외 클래스 이름이다.
@@ -250,7 +253,7 @@ outcomes = await run_block_cases(
 | `BlockOutcome` | `output`(반환값), `error`(예외 클래스 이름), `result`(그 호출의 감사 이벤트·녹화본으로 만든 `ExecutionResult`. 블록 안 호출·재시도·지연을 같은 규칙으로 본다) |
 | `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)` | 예외와 시간 초과는 `error`가 있는 결과로 남는다 |
 
-반환값은 `plain`으로 순수 JSON이 된다. 데이터클래스는 필드 dict, 튜플·집합은 리스트, `Decimal`은 문자열, 날짜·시각은 ISO 문자열, `Enum`은 값이다. 채점 코드는 `agent`를 import하지 않는다.
+반환값은 `plain`으로 순수 JSON이 된다. 데이터클래스는 필드 dict, 튜플·집합은 리스트, `Decimal`은 문자열, 날짜·시각은 ISO 문자열, `Enum`은 값이다. 채점 코드는 `motif.agent`를 import하지 않는다.
 
 ### 블록 지표 (`motif.evaluation.scoring.blocks`)
 
@@ -382,7 +385,7 @@ summary = summarize_outcomes(outcomes)
 ### motif-agent 연동
 
 - 결과 관측값(`result_observers`)을 넘기지 않으면 `output_observed`가 거짓이고 `ReleaseView`는 `None`이다. 통합 실행에서 블록 사이 데이터 전달이 맞는지는 평가하지 않는다.
-- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없고, 이 속성이 없는 이전 motif-agent의 감사 로그에서는 비어 있다.
+- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없다.
 - `RELEASED_WITHOUT_VERIFICATION`은 차원 이름만 본다. 감사 이벤트에 검증 대상 다이제스트가 없어 다른 값에 대한 통과와 구분하지 못한다.
 - 토큰 수는 모델 응답 JSON의 `usage`에서만 읽는다. 응답에 없으면 미확인이다.
 - 감사 로그 재생(`run`)은 이미 끝난 실행의 기록이므로 주체(`principal`)를 바꿀 수 없다.
@@ -403,7 +406,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
-- `uv sync`는 수동으로 설치한 motif-agent와 `sqlglot`을 지우므로 그 뒤에 다시 설치한다.
+- `uv sync`는 수동으로 설치한 motif-agent를 지우므로 그 뒤에 다시 설치한다(`uv pip install -e "../motif-agent[sql]"`).
 - DeepEval·Ragas 시험은 `uv sync --extra deepeval --extra ragas`로 설치했을 때만 돌고, 없으면 건너뛴다.
 
 ## 배포

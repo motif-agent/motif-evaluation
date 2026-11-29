@@ -31,11 +31,14 @@ pip install "motif-evaluation[deepeval,ragas]"  # both
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-Replaying audit logs (CLI `run`) and the scoring functions do not need motif-agent. To evaluate a live agent (`adapters/agent_base_runtime.py`), install motif-agent (the `agent` package) in the same environment. The `text_to_sql` and `query_sql` blocks also need `sqlglot>=30` (`motif-agent[sql]`). From source:
+Replaying audit logs (CLI `run`) and the scoring functions do not need [motif-agent](https://github.com/motif-agent/motif-agent). To evaluate a live agent (`adapters/agent_base_runtime.py`), install motif-agent (import path `motif.agent`) in the same environment. It is not on PyPI, so install it from source; its dependency `motif-viewer` comes from PyPI. The `text_to_sql` and `query_sql` blocks also need the `sql` extra (`sqlglot>=30,<31`).
 
 ```bash
-uv pip install -e ../motif-viewer -e ../motif-agent
+git clone https://github.com/motif-agent/motif-agent ../motif-agent
+uv pip install -e "../motif-agent[sql]"
 ```
+
+> **Compatibility:** `adapters/agent_base_runtime.py` and the integration tests (`tests/framework/`) still import the pre-rename `agent` package and use its API (for example `Runtime.context()`). They do not work with motif-agent 0.1 yet. Audit-log replay and the scoring functions do not import the framework, so they are not affected by this.
 
 ## Quick start
 
@@ -55,7 +58,7 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 
 Exit codes: `0` pass, `1` gate failure or safety regression, `2` invalid input.
 
-`run` reads audit events in the format written by `agent.ext.audit_jsonl.JsonlAuditSink`. Records whose `run_id` equals a case's `case_id` are treated as that case's run.
+`run` reads audit events in the format written by `motif.agent.ext.audit_jsonl.JsonlAuditSink`. Records whose `run_id` equals a case's `case_id` are treated as that case's run.
 
 - A case with no records, a line that is not JSON, or a record with no `run_id` is an input error or an execution failure, never a pass.
 - Audit events do not contain the output (`output`) or call bodies, so this path cannot score anything that uses `answer_path`, `expected_block_outputs`, or retrieval evidence. Use [live agent evaluation](#collection) for those.
@@ -63,7 +66,7 @@ Exit codes: `0` pass, `1` gate failure or safety regression, `2` invalid input.
 ## Principles
 
 - Deterministic verdicts come first (reproducible by rules, without an LLM). Unobserved, failed, or missing records are **not a pass**.
-- The core does not import the framework (`agent`). `adapters/agent_base.py` only reads audit-event JSON; `adapters/agent_base_runtime.py` is the only file that imports the framework.
+- The core does not import the framework (`motif.agent`). `adapters/agent_base.py` only reads audit-event JSON; `adapters/agent_base_runtime.py` is the only file that imports the framework.
 - Promotion to the golden set is done by a human. `datasets/review.py` never fills in expected results automatically (enforced by tests).
 
 ## Layout
@@ -137,7 +140,7 @@ target = AgentTarget(runtime, support_agent, collector)
 run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
 ```
 
-- `EvaluationCollector` receives audit events as a runtime observer (`observers`) and records the requests and responses of adapters wrapped with `recorded(adapters)` using motif-agent's `agent.ext.replay.Recorder`. A recording's ID equals the audit event's `operation_id`.
+- `EvaluationCollector` receives audit events as a runtime observer (`observers`) and records the requests and responses of adapters wrapped with `recorded(adapters)` using `motif.agent.ext.replay.Recorder`. A recording's ID equals the audit event's `operation_id`.
 - `AgentTarget` runs the agent once per case with a fresh `run_id`.
   - The default arguments are `{"question": case.question, **case.input}`, minus the scoring-only key `check_patterns`. Override with `arguments=`.
   - If the agent raises, the status is `failed` and `error_code` is the exception class name.
@@ -250,7 +253,7 @@ outcomes = await run_block_cases(
 | `BlockOutcome` | `output` (return value), `error` (exception class name), `result` (an `ExecutionResult` built from that call's audit events and recordings, so calls, retries, and latency inside the block follow the same rules) |
 | `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)` | Exceptions and timeouts are kept as results with `error` set |
 
-Return values are converted to plain JSON by `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, and `Enum` becomes its value. Scoring code does not import `agent`.
+Return values are converted to plain JSON by `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, and `Enum` becomes its value. Scoring code does not import `motif.agent`.
 
 ### Block metrics (`motif.evaluation.scoring.blocks`)
 
@@ -382,7 +385,7 @@ Unknown metric names, LLM metrics with no judge, and out-of-range thresholds rai
 ### motif-agent integration
 
 - Without result observers (`result_observers`), `output_observed` is false and `ReleaseView` is `None`. Whether data passes correctly between blocks in an integrated run is not evaluated.
-- Diagnostic codes of verification steps are read from the audit attribute `diagnostic_codes`. Diagnostic `detail` is not in audit events, and audit logs from older motif-agent versions without this attribute yield none.
+- Diagnostic codes of verification steps are read from the audit attribute `diagnostic_codes`. Diagnostic `detail` is not in audit events.
 - `RELEASED_WITHOUT_VERIFICATION` looks only at dimension names. Audit events carry no digest of the verified value, so a pass on a different value cannot be told apart.
 - Token counts are read only from `usage` in model response JSON. If missing, they are unobserved.
 - Audit-log replay (`run`) works on already finished runs, so it cannot change the principal.
@@ -403,7 +406,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
-- `uv sync` removes a manually installed motif-agent and `sqlglot`, so reinstall them afterwards.
+- `uv sync` removes a manually installed motif-agent, so reinstall it afterwards (`uv pip install -e "../motif-agent[sql]"`).
 - DeepEval and Ragas tests run only when installed with `uv sync --extra deepeval --extra ragas`; otherwise they are skipped.
 
 ## Release
