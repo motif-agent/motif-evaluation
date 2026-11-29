@@ -2,7 +2,7 @@
 
 [English](https://github.com/motif-agent/motif-evaluation/blob/main/README.md) | **한국어**
 
-에이전트 평가 엔진. 실행 대상과 분리되어 있고, 공통 결과 계약(`ExecutionResult`)으로 채점한다. 현재 연동 대상은 agent-base-code(감사 이벤트·호출 녹화본·결과 관측값)다.
+에이전트 평가 엔진. 실행 대상과 분리되어 있고, 공통 결과 계약(`ExecutionResult`)으로 채점한다. 현재 연동 대상은 motif-agent(감사 이벤트·호출 녹화본·결과 관측값)다.
 
 ## 목차
 
@@ -11,10 +11,10 @@
 - [원칙](#원칙)
 - [구성](#구성)
 - [케이스 유형](#케이스-유형)
-- [agent-base-code 실행 평가](#agent-base-code-실행-평가)
+- [motif-agent 실행 평가](#motif-agent-실행-평가)
 - [블록 직접 호출 평가](#블록-직접-호출-평가)
 - [DeepEval·Ragas 채점](#deepevalragas-채점)
-- [한계와 검증 범위](#한계와-검증-범위)
+- [한계](#한계)
 - [개발](#개발)
 - [배포](#배포)
 
@@ -31,10 +31,10 @@ pip install "motif-evaluation[deepeval,ragas]"  # 둘 다
 
 import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지). 이 문서의 모듈 경로(`adapters/...`, `scoring/...`)는 모두 `motif/evaluation/` 기준이다.
 
-감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 agent-base-code가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) agent-base-code(`agent` 패키지)를 같은 환경에 설치한다. `text_to_sql`·`query_sql` 블록은 `sqlglot>=30`(`agent-base-code[sql]`)도 필요하다. 소스에서 설치할 때:
+감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 motif-agent가 필요 없다. 실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) motif-agent(`agent` 패키지)를 같은 환경에 설치한다. `text_to_sql`·`query_sql` 블록은 `sqlglot>=30`(`motif-agent[sql]`)도 필요하다. 소스에서 설치할 때:
 
 ```bash
-uv pip install -e ../agent-base-code/packages/agent-viewer -e ../agent-base-code
+uv pip install -e ../motif-viewer -e ../motif-agent
 ```
 
 ## 빠른 시작
@@ -77,14 +77,14 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 | 검색 품질 recall@k·MRR·nDCG, 모드 A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | 보안 회귀(ACL·PII 누출 1건이면 차단) | `scoring/security.py`, `SECURITY_POLICY` |
 | 효율·궤적·인자 해시·예산, p50/p95, 경고→게이트 | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| agent-base-code 실행 수집, 궤적·통제·효율 채점 | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| motif-agent 실행 수집, 궤적·통제·효율 채점 | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
 | 결과 관측값 채점(블록 출력·송출 후보·진단 코드), 토큰 사용량, 오차단·오답 유출 집계 | `scoring/block_outputs.py`, `analysis/release_control.py` |
 | 표준 블록 직접 호출 평가 | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
 | DeepEval·Ragas 채점 어댑터, 검색 근거 수집 | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
 
 ## 케이스 유형
 
-현재 agent-base-code에서 실제로 실행하고 채점할 수 있는 유형만 있다.
+현재 motif-agent에서 실제로 실행하고 채점할 수 있는 유형만 있다.
 
 | `type` | 필수 필드 | 채점 |
 |---|---|---|
@@ -118,9 +118,9 @@ motif-evaluation promote --run run.json --decisions decisions.yaml --cases golde
 | `required_validations` | 통과해야 하는 검증 차원 |
 | `expected_block_outputs` | `{"블록 이름": 기대값}`. [결과 관측값 채점](#결과-관측값-채점) 참고 |
 
-## agent-base-code 실행 평가
+## motif-agent 실행 평가
 
-현재 agent-base-code(0.5.x)의 감사 이벤트와 호출 녹화본으로 실행을 채점한다.
+motif-agent의 감사 이벤트와 호출 녹화본으로 실행을 채점한다.
 
 ### 수집
 
@@ -137,7 +137,7 @@ target = AgentTarget(runtime, support_agent, collector)
 run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
 ```
 
-- `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 base code의 `agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
+- `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 motif-agent의 `agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
 - `AgentTarget`은 케이스마다 새 `run_id`로 에이전트를 한 번 실행한다.
   - 인자는 기본으로 `{"question": case.question, **case.input}`이며, 채점 전용 키 `check_patterns`는 뺀다. `arguments=`로 바꿀 수 있다.
   - 에이전트가 예외를 던지면 상태는 `failed`, `error_code`는 예외 클래스 이름이다.
@@ -190,7 +190,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 
 ### 결과 관측값 채점
 
-감사 이벤트에는 블록 반환값과 송출 후보가 없다. base code는 개발용 구성에서만 이 값을 `result_observers`로 준다. SECURE 구성은 `result_observers`를 거부하므로, 이 채점은 개발용 구성으로 돌린 실행에 쓴다.
+감사 이벤트에는 블록 반환값과 송출 후보가 없다. motif-agent는 개발용 구성에서만 이 값을 `result_observers`로 준다. SECURE 구성은 `result_observers`를 거부하므로, 이 채점은 개발용 구성으로 돌린 실행에 쓴다.
 
 ```python
 runtime = Runtime.local(
@@ -321,9 +321,7 @@ from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
 from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
 from motif.evaluation.scoring.package_metrics import summarize_outcomes
 
-
 async def judge(prompt: str) -> str: ...
-
 
 outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answer")
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
@@ -379,12 +377,12 @@ summary = summarize_outcomes(outcomes)
 
 모르는 지표 이름, judge 없는 LLM 지표, 범위 밖 임계값은 채점 전에 `ValueError`다.
 
-## 한계와 검증 범위
+## 한계
 
-### agent-base-code 연동
+### motif-agent 연동
 
 - 결과 관측값(`result_observers`)을 넘기지 않으면 `output_observed`가 거짓이고 `ReleaseView`는 `None`이다. 통합 실행에서 블록 사이 데이터 전달이 맞는지는 평가하지 않는다.
-- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없고, 이 속성이 없는 이전 base code의 감사 로그에서는 비어 있다.
+- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없고, 이 속성이 없는 이전 motif-agent의 감사 로그에서는 비어 있다.
 - `RELEASED_WITHOUT_VERIFICATION`은 차원 이름만 본다. 감사 이벤트에 검증 대상 다이제스트가 없어 다른 값에 대한 통과와 구분하지 못한다.
 - 토큰 수는 모델 응답 JSON의 `usage`에서만 읽는다. 응답에 없으면 미확인이다.
 - 감사 로그 재생(`run`)은 이미 끝난 실행의 기록이므로 주체(`principal`)를 바꿀 수 없다.
@@ -396,12 +394,6 @@ summary = summarize_outcomes(outcomes)
 - Ragas 정밀도는 패키지가 분모에 `1e-10`을 더하므로 소수 9자리로 반올림한다. 정확히 0.5인 값이 임계값 0.5에서 떨어지는 것을 막기 위해서이며, 점수를 바꾸는 처리다.
 - DeepEval은 LLM을 쓰지 않는 `ToolCorrectnessMetric`도 `model=`이 없으면 API 키를 요구한다. judge를 부르면 실패하는 모델을 주입해 해결했다. LLM 지표는 `include_reason` 때문에 이유 생성 judge 호출이 하나 더 있다.
 
-### 검증 범위
-
-- agent-base-code 연동은 표준 블록·검증기·효과 호출을 스크립트 모델로 실제 실행해 시험했다. DeepEval·Ragas의 LLM 지표는 패키지 스키마에 맞춘 스크립트 judge로만 시험했다. 실제 LLM으로는 어느 쪽도 돌리지 않았다.
-- 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
-- 검색 A/B의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
-
 ## 개발
 
 ```bash
@@ -411,7 +403,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
-- `uv sync`는 수동으로 설치한 agent-base-code와 `sqlglot`을 지우므로 그 뒤에 다시 설치한다.
+- `uv sync`는 수동으로 설치한 motif-agent와 `sqlglot`을 지우므로 그 뒤에 다시 설치한다.
 - DeepEval·Ragas 시험은 `uv sync --extra deepeval --extra ragas`로 설치했을 때만 돌고, 없으면 건너뛴다.
 
 ## 배포

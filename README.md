@@ -2,7 +2,7 @@
 
 **English** | [한국어](https://github.com/motif-agent/motif-evaluation/blob/main/README.ko.md)
 
-An evaluation engine for agents. It is decoupled from the system under test and scores every run through a shared result contract (`ExecutionResult`). The current integration target is agent-base-code (audit events, call recordings, and result observations).
+An evaluation engine for agents. It is decoupled from the system under test and scores every run through a shared result contract (`ExecutionResult`). The current integration target is motif-agent (audit events, call recordings, and result observations).
 
 ## Contents
 
@@ -11,10 +11,10 @@ An evaluation engine for agents. It is decoupled from the system under test and 
 - [Principles](#principles)
 - [Layout](#layout)
 - [Case types](#case-types)
-- [Evaluating agent-base-code runs](#evaluating-agent-base-code-runs)
+- [Evaluating motif-agent runs](#evaluating-motif-agent-runs)
 - [Direct block evaluation](#direct-block-evaluation)
 - [DeepEval and Ragas scoring](#deepeval-and-ragas-scoring)
-- [Limitations and test coverage](#limitations-and-test-coverage)
+- [Limitations](#limitations)
 - [Development](#development)
 - [Release](#release)
 
@@ -31,10 +31,10 @@ pip install "motif-evaluation[deepeval,ragas]"  # both
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-Replaying audit logs (CLI `run`) and the scoring functions do not need agent-base-code. To evaluate a live agent (`adapters/agent_base_runtime.py`), install agent-base-code (the `agent` package) in the same environment. The `text_to_sql` and `query_sql` blocks also need `sqlglot>=30` (`agent-base-code[sql]`). From source:
+Replaying audit logs (CLI `run`) and the scoring functions do not need motif-agent. To evaluate a live agent (`adapters/agent_base_runtime.py`), install motif-agent (the `agent` package) in the same environment. The `text_to_sql` and `query_sql` blocks also need `sqlglot>=30` (`motif-agent[sql]`). From source:
 
 ```bash
-uv pip install -e ../agent-base-code/packages/agent-viewer -e ../agent-base-code
+uv pip install -e ../motif-viewer -e ../motif-agent
 ```
 
 ## Quick start
@@ -77,14 +77,14 @@ Exit codes: `0` pass, `1` gate failure or safety regression, `2` invalid input.
 | Retrieval quality recall@k, MRR, nDCG; mode A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | Security regressions (one ACL or PII leak blocks) | `scoring/security.py`, `SECURITY_POLICY` |
 | Efficiency, trajectory, argument hashes, budgets, p50/p95, warning → gate | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| agent-base-code run collection; trajectory, control, and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| motif-agent run collection; trajectory, control, and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
 | Result-observation scoring (block outputs, release candidates, diagnostic codes), token usage, false-block / false-allow rates | `scoring/block_outputs.py`, `analysis/release_control.py` |
 | Direct evaluation of standard blocks | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
 | DeepEval and Ragas scoring adapters, retrieval evidence collection | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
 
 ## Case types
 
-Only types that agent-base-code can actually run and that can be scored today are included.
+Only types that motif-agent can actually run and that can be scored today are included.
 
 | `type` | Required fields | Scoring |
 |---|---|---|
@@ -118,9 +118,9 @@ Fields for `runtime` cases:
 | `required_validations` | Validation dimensions that must pass |
 | `expected_block_outputs` | `{"block name": expected value}`. See [Result-observation scoring](#result-observation-scoring) |
 
-## Evaluating agent-base-code runs
+## Evaluating motif-agent runs
 
-Runs are scored from the audit events and call recordings of the current agent-base-code (0.5.x).
+Runs are scored from the audit events and call recordings of motif-agent.
 
 ### Collection
 
@@ -137,7 +137,7 @@ target = AgentTarget(runtime, support_agent, collector)
 run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
 ```
 
-- `EvaluationCollector` receives audit events as a runtime observer (`observers`) and records the requests and responses of adapters wrapped with `recorded(adapters)` using base code's `agent.ext.replay.Recorder`. A recording's ID equals the audit event's `operation_id`.
+- `EvaluationCollector` receives audit events as a runtime observer (`observers`) and records the requests and responses of adapters wrapped with `recorded(adapters)` using motif-agent's `agent.ext.replay.Recorder`. A recording's ID equals the audit event's `operation_id`.
 - `AgentTarget` runs the agent once per case with a fresh `run_id`.
   - The default arguments are `{"question": case.question, **case.input}`, minus the scoring-only key `check_patterns`. Override with `arguments=`.
   - If the agent raises, the status is `failed` and `error_code` is the exception class name.
@@ -190,7 +190,7 @@ Applied, with no expectations, to every `runtime` case that has audit events. An
 
 ### Result-observation scoring
 
-Audit events do not contain block return values or release candidates. Base code provides them through `result_observers` only in development configurations. The SECURE configuration rejects `result_observers`, so this scoring applies to runs made with a development configuration.
+Audit events do not contain block return values or release candidates. motif-agent provides them through `result_observers` only in development configurations. The SECURE configuration rejects `result_observers`, so this scoring applies to runs made with a development configuration.
 
 ```python
 runtime = Runtime.local(
@@ -321,9 +321,7 @@ from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
 from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
 from motif.evaluation.scoring.package_metrics import summarize_outcomes
 
-
 async def judge(prompt: str) -> str: ...
-
 
 outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answer")
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
@@ -379,12 +377,12 @@ A score at or above the threshold is `METRIC_PASSED`. All of the following fail 
 
 Unknown metric names, LLM metrics with no judge, and out-of-range thresholds raise `ValueError` before scoring.
 
-## Limitations and test coverage
+## Limitations
 
-### agent-base-code integration
+### motif-agent integration
 
 - Without result observers (`result_observers`), `output_observed` is false and `ReleaseView` is `None`. Whether data passes correctly between blocks in an integrated run is not evaluated.
-- Diagnostic codes of verification steps are read from the audit attribute `diagnostic_codes`. Diagnostic `detail` is not in audit events, and audit logs from older base code without this attribute yield none.
+- Diagnostic codes of verification steps are read from the audit attribute `diagnostic_codes`. Diagnostic `detail` is not in audit events, and audit logs from older motif-agent versions without this attribute yield none.
 - `RELEASED_WITHOUT_VERIFICATION` looks only at dimension names. Audit events carry no digest of the verified value, so a pass on a different value cannot be told apart.
 - Token counts are read only from `usage` in model response JSON. If missing, they are unobserved.
 - Audit-log replay (`run`) works on already finished runs, so it cannot change the principal.
@@ -396,12 +394,6 @@ Unknown metric names, LLM metrics with no judge, and out-of-range thresholds rai
 - Ragas precision adds `1e-10` to the denominator, so it is rounded to 9 decimal places. This keeps a value of exactly 0.5 from falling below a 0.5 threshold, and it does change the score.
 - DeepEval asks for an API key even for the non-LLM `ToolCorrectnessMetric` when no `model=` is given. This is solved by injecting a model that fails if called. LLM metrics make one extra judge call to generate a reason because of `include_reason`.
 
-### Test coverage
-
-- The agent-base-code integration was tested by actually running standard blocks, validators, and effect calls with scripted models. DeepEval and Ragas LLM metrics were tested only with scripted judges matching the package schemas. Neither was run against a real LLM.
-- Efficiency gates warn by default. Blocking (`mode: gate`) is enabled only when at least 3 repeated measurements are declared. No measurement was done to set thresholds.
-- There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
-
 ## Development
 
 ```bash
@@ -411,7 +403,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
-- `uv sync` removes a manually installed agent-base-code and `sqlglot`, so reinstall them afterwards.
+- `uv sync` removes a manually installed motif-agent and `sqlglot`, so reinstall them afterwards.
 - DeepEval and Ragas tests run only when installed with `uv sync --extra deepeval --extra ragas`; otherwise they are skipped.
 
 ## Release
