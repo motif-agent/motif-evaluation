@@ -1,0 +1,38 @@
+[project]
+name = "motif-eval"
+version = "0.1.0"
+description = "에이전트 평가 엔진: 공통 결과 계약·결정적 채점·게이트·실험 비교"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.8", "pyyaml>=6.0"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/motif-agent/motif-evaluation"
+
+[project.optional-dependencies]
+# 프레임워크(agent) import 는 motif/eval/adapters/agent_base_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
+deepeval = ["deepeval>=4"]
+ragas = ["ragas>=0.4", "rapidfuzz>=3"]
+
+[project.scripts]
+motif-eval = "motif.eval.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# motif 는 네임스페이스 패키지다(motif/__init__.py 없음). 다른 motif-* 배포판이 같은 이름공간을 쓸 수 있다.
+[tool.hatch.build.targets.wheel]
+packages = ["src/motif"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/motif", "README.md", "LICENSE", "pyproject.toml"]
