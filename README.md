@@ -55,7 +55,7 @@
 ### 수집
 
 ```python
-from motif.eval.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
 
 collector = EvaluationCollector()
 runtime = Runtime.local(
@@ -75,7 +75,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 감사 로그 파일만 있을 때는 프레임워크 없이 변환한다.
 
 ```python
-from motif.eval.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.agent_base import to_execution_result
 
 result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 목록
 ```
@@ -166,9 +166,9 @@ runtime = Runtime.local(
 에이전트 통합 실행의 감사 이벤트에는 블록 반환값이 없다. 블록의 기능 정확도는 블록 함수를 케이스마다 직접 호출해 반환값으로 채점한다.
 
 ```python
-from motif.eval.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
-from motif.eval.analysis.block_runner import run_block_cases
-from motif.eval.contracts.block import BlockCase
+from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.contracts.block import BlockCase
 
 collector = EvaluationCollector()
 runtime = Runtime.local(..., adapters=collector.recorded(adapters), observers=[collector])
@@ -187,7 +187,7 @@ outcomes = await run_block_cases(
 - 반환값은 `plain`으로 순수 JSON이 된다. 데이터클래스는 필드 dict, 튜플·집합은 리스트, `Decimal`은 문자열, 날짜·시각은 ISO 문자열, `Enum`은 값이다. 채점 코드는 `agent`를 import하지 않는다.
 - `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)`: 예외와 시간 초과는 `error`가 있는 결과로 남는다. 오류 결과는 지표에서 오답으로 센다.
 
-### 순위·SQL·구조·대화 블록 지표 (`motif.eval.scoring.blocks`)
+### 순위·SQL·구조·대화 블록 지표 (`motif.evaluation.scoring.blocks`)
 
 `run_block_cases`가 돌려준 `BlockOutcome` 목록으로 표준 블록을 직접 채점하는 결정적 지표다. 모든 함수는 `dict[str, float | int | None]`을 돌려준다. `error`가 있는 결과는 출력이 있어도 오답으로 세고 `errors`로 따로 센다. 분모가 0이면 `None`이다. `expected` 형식이 맞지 않으면 `ValueError`다. JSON 값 비교는 `equality.same_value`를 쓴다(`True`와 `1`은 다르고 `1`과 `1.0`은 같다).
 
@@ -211,7 +211,7 @@ outcomes = await run_block_cases(
 - `clarify`의 오류 결과는 정밀도 분모에는 들지 않고 재현율·완전 일치율·`errors`에 반영된다.
 - 텍스트 지표는 결정적 부분만 본다. LLM 판정 품질은 다루지 않는다.
 
-### 라벨·스팬 블록 지표 (`motif.eval.scoring.blocks`)
+### 라벨·스팬 블록 지표 (`motif.evaluation.scoring.blocks`)
 
 `run_block_cases`가 돌려준 `BlockOutcome` 목록을 받아 지표 사전을 돌려주는 순수 함수다. `agent` 패키지 없이 동작한다.
 오류가 난 결과와 출력 모양이 깨진 결과는 건너뛰지 않고 오답으로 센다. 분모가 0인 지표는 `None`이다. `expected` 모양이 틀리면 `ValueError`다.
@@ -231,7 +231,7 @@ outcomes = await run_block_cases(
 - `decided_by` 비율의 분모는 오류를 포함한 전체 항목 수다.
 - 누출(`leaked_cases`)은 평균 재현율과 따로 보고한다. 기대 PII가 있는 사례에서 마스킹된 텍스트에 원문(`text[start:end]`)이 하나라도 남거나 블록이 실패하면 누출이다.
 
-### 경로 선택·가드레일 블록 지표 (`motif.eval.scoring.blocks`)
+### 경로 선택·가드레일 블록 지표 (`motif.evaluation.scoring.blocks`)
 
 | 함수 | `BlockCase.expected` | 지표 |
 |---|---|---|
