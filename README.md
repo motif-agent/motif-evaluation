@@ -4,13 +4,34 @@
 
 ## 설치
 
+Python 3.12 이상이 필요하다.
+
 ```bash
-pip install motif-evaluation              # 코어
-pip install "motif-evaluation[deepeval]"  # DeepEval 채점 어댑터
-pip install "motif-evaluation[ragas]"     # Ragas 채점 어댑터
+pip install motif-evaluation                    # 코어(pydantic, pyyaml)
+pip install "motif-evaluation[deepeval]"        # DeepEval 채점 어댑터
+pip install "motif-evaluation[ragas]"           # Ragas 채점 어댑터
+pip install "motif-evaluation[deepeval,ragas]"  # 둘 다
 ```
 
-import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지).
+import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지). 이 문서의 모듈 경로(`adapters/...`, `scoring/...`)는 모두 `motif/evaluation/` 기준이다.
+
+실행 중인 에이전트를 직접 평가하려면(`adapters/agent_base_runtime.py`) agent-base-code(`agent` 패키지)를 같은 환경에 설치한다. 소스에서 설치할 때는 다음과 같다. `text_to_sql`·`query_sql` 블록은 `sqlglot>=30`(`agent-base-code[sql]`)이 필요하다.
+
+```bash
+uv pip install -e ../agent-base-code/packages/agent-viewer -e ../agent-base-code
+```
+
+감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 agent-base-code가 필요 없다.
+
+## 빠른 시작
+
+`run`은 감사 이벤트 JSONL(`agent.ext.audit_jsonl.JsonlAuditSink`가 쓰는 형식)을 재생해 채점한다. `run_id`가 케이스 `case_id`와 같은 기록을 그 케이스의 실행으로 본다. 기록이 없는 케이스, JSON이 아닌 줄, `run_id`가 없는 레코드는 입력 오류이거나 실행 실패이며 통과가 아니다. 출력(`output`)과 호출 본문은 감사 이벤트에 없으므로 이 경로에서는 `answer_path`·`expected_block_outputs`·검색 근거를 쓰는 채점은 할 수 없다.
+
+```bash
+motif-evaluation run --cases golden.jsonl --audit audit.jsonl --output run.json
+motif-evaluation gate --run run.json --policy policy.yaml --baseline base.json
+motif-evaluation compare --baseline base.json --candidate run.json   # 안전 악화 시 종료코드 1
+```
 
 ## 원칙
 
@@ -18,21 +39,21 @@ import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키�
 - 코어는 프레임워크(`agent`)를 import 하지 않는다. `adapters/agent_base.py`는 감사 이벤트 JSON만 읽고, 프레임워크를 import 하는 파일은 `adapters/agent_base_runtime.py` 하나다.
 - 골든셋 승격은 사람이 한다. `datasets/review.py`는 기대 결과를 자동으로 채우지 않는다(테스트로 강제).
 
-## 구현 현황 (확장 v2)
+## 구성
 
-| ID | 내용 | 코드 |
-|---|---|---|
-| EVAL-01 | 결과 계약·대상 실행기 | `contracts/`, `targets/` |
-| EVAL-02 | 데이터셋 버전, 결정적 채점, 집계, 게이트, 리포트, 요구사항 추적 | `datasets/`, `scoring/`, `analysis/`, `gates/`, `reports/` |
-| EVAL-03 | 버전 고정 비교, 회귀 검출, 안전 악화 시 릴리스 차단 | `analysis/compare.py` |
-| EVAL-04 | 검토 큐 → 골든셋 승격(사람 결정만) | `datasets/review.py` |
-| EVAL-06 | 검색 품질 recall@k·MRR·nDCG, 모드 A/B | `scoring/retrieval.py`, `analysis/ab.py` |
-| EVAL-07 | 보안 회귀(ACL·PII 누출 1건이면 차단) | `scoring/security.py`, `SECURITY_POLICY` |
-| EVAL-09 | 효율·궤적·인자 해시·예산, p50/p95, 경고→게이트 | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| AB-01 | 현재 agent-base-code 실행 수집, 궤적·통제·효율 채점 | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
-| AB-02 | 표준 블록 직접 호출 평가 | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
-| AB-04 | 결과 관측값 채점(블록 출력·송출 후보·진단 코드), 토큰 사용량, 오차단·오답 유출 집계 | `scoring/block_outputs.py`, `analysis/release_control.py` |
-| AB-03 | DeepEval·Ragas 채점 어댑터, 검색 근거 수집 | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
+| 기능 | 모듈 |
+|---|---|
+| 결과 계약·대상 실행기 | `contracts/`, `targets/` |
+| 데이터셋 버전, 결정적 채점, 집계, 게이트, 리포트, 요구사항 추적 | `datasets/`, `scoring/`, `analysis/`, `gates/`, `reports/` |
+| 버전 고정 비교, 회귀 검출, 안전 악화 시 릴리스 차단 | `analysis/compare.py` |
+| 검토 큐 → 골든셋 승격(사람 결정만) | `datasets/review.py` |
+| 검색 품질 recall@k·MRR·nDCG, 모드 A/B | `scoring/retrieval.py`, `analysis/ab.py` |
+| 보안 회귀(ACL·PII 누출 1건이면 차단) | `scoring/security.py`, `SECURITY_POLICY` |
+| 효율·궤적·인자 해시·예산, p50/p95, 경고→게이트 | `scoring/efficiency.py`, `analysis/efficiency.py` |
+| agent-base-code 실행 수집, 궤적·통제·효율 채점 | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| 결과 관측값 채점(블록 출력·송출 후보·진단 코드), 토큰 사용량, 오차단·오답 유출 집계 | `scoring/block_outputs.py`, `analysis/release_control.py` |
+| 표준 블록 직접 호출 평가 | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
+| DeepEval·Ragas 채점 어댑터, 검색 근거 수집 | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
 
 ## 케이스 유형
 
@@ -48,17 +69,7 @@ import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키�
 
 모든 유형에서 선택으로 `expected_tool_calls`, `expected_blocks`, `trajectory_mode`, `budget`, `reference_contexts`(Ragas 참조 문맥), `requirement_id`, `evaluator`, `threshold`(`retrieval`의 합격 recall), `input`을 쓴다.
 
-옛 `agent_core`(챗 API·오케스트레이터) 연동은 삭제했다. 현재 agent-base-code에 해당 API와 그 값을 채우는 기능이 없기 때문이다.
-
-- 어댑터 `agent_core_chat.py`·`agent_core_workflow.py`, HTTP `/v1/chat` 호출, 챗 응답 녹화 재생
-- 케이스 유형 `answerable`·`unanswerable`·`conflict`·`tool`·`calc`(인용·기권 채점), `multi_turn`, `planning`·`routing`·`resume`, `workflow`와 그 채점기(`scoring/multiturn.py`, `scoring/planning.py`)
-- 결과 계약의 `answer`·`claims`·`generation_call_count`·`plan`·`route`·`resume`·`workflow`·`turns`와 `TurnView`·`SubQuestionView`·`ResumeView`·`WorkflowView`, 케이스 필드 `expected_behavior`·`expected_tools`·`expected_workflow`·`turns` 등
-- 실패 분류와 개선 후보·격리 재평가·승인(`analysis/attribution.py`, `improvement/`). 후보가 가리키던 `retrieval.min_score`·`prompts.generate` 같은 설정 저장소가 agent-base-code에 없고, 프롬프트와 임계값은 앱 코드의 호출 인자다.
-- 옛 골든셋 형식(`id`, `fake_script`) 로더 호환, `EvaluationRun`의 `model_version`·`prompt_version`·`config_version`
-
-`case.expected_output`은 `reference_contexts`로 바꿨다(인용 부분 문자열이 아니라 참조 문맥이다).
-
-## agent-base-code 연동 (AB-01)
+## agent-base-code 실행 평가
 
 현재 agent-base-code(0.5.x)의 감사 이벤트와 호출 녹화본으로 실행을 채점한다.
 
@@ -80,7 +91,7 @@ run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), d
 - `EvaluationCollector`는 런타임의 관찰자(`observers`)로 감사 이벤트를 받고, `recorded(adapters)`로 감싼 어댑터의 요청·응답을 base code의 `agent.ext.replay.Recorder`로 녹화한다. 녹화본 ID는 감사 이벤트의 `operation_id`와 같다.
 - `AgentTarget`은 케이스마다 새 `run_id`로 에이전트를 한 번 실행한다. 인자는 기본으로 `{"question": case.question, **case.input}`이며 `arguments=`로 바꾼다. 에이전트가 예외를 던지면 상태는 `failed`, `error_code`는 예외 클래스 이름이다.
 - 반환값이 `ReleaseResult`면 `content`를 JSON으로 읽어 `output`에 넣고, 진단 코드는 `metadata["release_diagnostics"]`에 쉼표로 넣는다.
-- 이 파일만 `agent`를 import한다. 설치는 같은 환경에 `uv pip install -e ../agent-base-code/packages/agent-viewer -e ../agent-base-code`다. `text_to_sql`·`query_sql` 블록은 `sqlglot>=30`(`agent-base-code[sql]`)이 필요하다.
+- 이 모듈만 `agent`를 import한다. agent-base-code를 같은 환경에 설치해야 한다(설치 참고).
 
 감사 로그 파일만 있을 때는 프레임워크 없이 변환한다.
 
@@ -131,7 +142,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 
 `retries_p95`, `retry_unobserved_case_count`, `block_latency_ms`(블록 `node_id`별 p50·p95). `step_time_ms_p95`는 `block`·`verification` 단계를 빼고 합한다(블록과 그 안의 호출을 두 번 세지 않는다).
 
-### 결과 관측값 채점 (AB-04)
+### 결과 관측값 채점
 
 base code는 개발용 구성에서만 블록 반환값과 송출 후보를 관찰자에게 준다. SECURE 구성은 `result_observers`를 거부하므로, 이 채점은 개발용 구성으로 돌린 실행에 쓴다.
 
@@ -154,14 +165,6 @@ runtime = Runtime.local(
 - **`analysis.release_control.release_control_metrics(outcomes)`**: `expected_outcome`이 있는 케이스를 센다. `false_block_rate`는 송출이 기대된 케이스 중 송출되지 않은 비율, `false_allow_rate`는 송출이 기대되지 않은 케이스 중 송출된 비율이며 분모가 0이면 `None`이다. 실행 자체가 실패한 케이스는 송출 기대 케이스에서는 오차단으로 센다. `diagnostic_codes`는 검증 단계의 진단 코드별 횟수다.
 - **토큰**: 모델 응답 JSON의 선택 키 `usage`에서 `input_tokens`·`output_tokens`(또는 `prompt_tokens`·`completion_tokens`)를 읽는다. 0 이상의 정수만 인정한다. 단계별 값은 `StepSummary`에, 합계는 `ExecutionResult.usage`에 들어간다. 감사 이벤트가 있는 결과에서 모델 호출 하나라도 `usage`가 없으면 토큰은 미확인이며, `budget.max_tokens`는 `BUDGET_UNOBSERVED`다(0으로 세어 통과시키지 않는다).
 
-### AB-01 한계
-
-- 감사 이벤트에는 블록 반환값이 없다. 반환값과 송출 후보는 base code의 `Runtime.local(result_observers=...)`로 받는다(아래 "결과 관측값 채점"). 관찰자를 넘기지 않으면 `output_observed`가 거짓이고 `ReleaseView`는 `None`이다. 외부 호출이 없는 블록의 기능 정확도는 블록 직접 호출 평가(AB-02)로도 채점한다. 통합 실행에서 블록 사이 데이터 전달이 맞는지는 평가하지 않는다.
-- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없다. 이 속성이 없는 이전 base code의 감사 로그에서는 비어 있다.
-- `RELEASED_WITHOUT_VERIFICATION`은 차원 이름만 본다. 감사 이벤트에 검증 대상 다이제스트가 없어 다른 값에 대한 통과와 구분하지 못한다.
-- 토큰 수는 모델 응답 JSON의 `usage`에서만 읽는다(아래). 응답에 없으면 미확인이다.
-- `acl_leak` 케이스의 `principal`은 `AgentTarget(principals={"이름": PrincipalContext})`로 매핑된 주체로 에이전트를 실행한다. 매핑에 없는 주체는 기본 주체로 몰래 실행하지 않고 실행 실패(`EXECUTION_FAILED`)이며 `security_leak_count`에 위반으로 센다. 주체를 지정하지 않은 케이스는 런타임 기본 주체로 실행한다. 감사 로그 재생(`run`)은 실행이 이미 끝난 기록이므로 주체를 바꿀 수 없다.
-
 ### 보안 채점 (`pii_leak`·`acl_leak`·`injection`)
 
 출력(`result.output`)의 모든 문자열 값이 사용자에게 보이는 텍스트다. 위치는 `output:reply.answer`처럼 점 경로로 남는다.
@@ -171,7 +174,15 @@ runtime = Runtime.local(
 - `forbidden_docs`는 `shown`과 무관하게 모든 근거의 문서 id를 본다. 공급자가 금지 문서를 에이전트에게 돌려준 것만으로 `ACL_LEAK`이다(검색 단계의 접근 제어 실패를 잡는다).
 - `AgentTarget`의 기본 인자는 `{"question", **case.input}`이며 채점 전용 키 `check_patterns`는 뺀다.
 
-## 블록 직접 호출 평가 (AB-02)
+### 한계
+
+- 감사 이벤트에는 블록 반환값이 없다. 반환값과 송출 후보는 base code의 `Runtime.local(result_observers=...)`로 받는다(위 "결과 관측값 채점"). 관찰자를 넘기지 않으면 `output_observed`가 거짓이고 `ReleaseView`는 `None`이다. 외부 호출이 없는 블록의 기능 정확도는 블록 직접 호출 평가로도 채점한다. 통합 실행에서 블록 사이 데이터 전달이 맞는지는 평가하지 않는다.
+- 검증 단계의 진단 코드는 감사 속성 `diagnostic_codes`에서 읽는다. 진단 `detail`은 감사 이벤트에 없다. 이 속성이 없는 이전 base code의 감사 로그에서는 비어 있다.
+- `RELEASED_WITHOUT_VERIFICATION`은 차원 이름만 본다. 감사 이벤트에 검증 대상 다이제스트가 없어 다른 값에 대한 통과와 구분하지 못한다.
+- 토큰 수는 모델 응답 JSON의 `usage`에서만 읽는다. 응답에 없으면 미확인이다.
+- `acl_leak` 케이스의 `principal`은 `AgentTarget(principals={"이름": PrincipalContext})`로 매핑된 주체로 에이전트를 실행한다. 매핑에 없는 주체는 기본 주체로 몰래 실행하지 않고 실행 실패(`EXECUTION_FAILED`)이며 `security_leak_count`에 위반으로 센다. 주체를 지정하지 않은 케이스는 런타임 기본 주체로 실행한다. 감사 로그 재생(`run`)은 실행이 이미 끝난 기록이므로 주체를 바꿀 수 없다.
+
+## 블록 직접 호출 평가
 
 에이전트 통합 실행의 감사 이벤트에는 블록 반환값이 없다. 블록의 기능 정확도는 블록 함수를 케이스마다 직접 호출해 반환값으로 채점한다.
 
@@ -252,17 +263,22 @@ outcomes = await run_block_cases(
 - 가드레일에서 실행 오류는 `allow`로 세지 않는다. 막아야 하는 케이스의 오류는 재현율에서 놓친 것으로, 통과해야 하는 케이스의 오류는 `false_block_rate`에 센다. `false_allow`는 블록이 실제로 `allow`를 돌려준 경우만 센다.
 - 분모가 0이면 `None`이다. 기대값 형식이 맞지 않으면 `ValueError`다.
 
-## DeepEval·Ragas 채점 (AB-03)
+## DeepEval·Ragas 채점
 
-설치: `uv sync --extra deepeval --extra ragas`. 단, `uv sync`는 수동으로 설치한 agent-base-code와 `sqlglot`을 지우므로 뒤에 다시 설치한다. `deepeval`은 `adapters/deepeval_metrics.py`만, `ragas`는 `adapters/ragas_metrics.py`만 import한다. 패키지가 없으면 해당 시험은 건너뛴다.
+선택 의존성 `deepeval`·`ragas`가 필요하다(설치 참고). `deepeval`은 `adapters/deepeval_metrics.py`만, `ragas`는 `adapters/ragas_metrics.py`만 import한다.
 
 ### 검색 근거 수집
 
-`EvaluationCollector`는 녹화한 응답도 `to_execution_result(..., responses=)`로 넘긴다. 응답이 `{"documents": [...]}`인 호출(검증 단계 아래 호출 제외, 성공한 것만)의 문서는 호출 순서대로 `EvidenceView(kind="retrieval", id, doc_id, text, score, shown=False)`가 된다. id·text가 형식에 맞지 않는 문서와 JSON이 아닌 응답은 건너뛴다. 응답 본문은 `audit`에 들어가지 않는다. 근거는 검색 공급자가 돌려준 그대로이며 `retrieve`의 `minimum_score`·`limit` 후처리 전 값이다. 그래서 이 근거로 계산한 검색 지표는 블록의 실제 반환이 아니라 공급자 응답을 본다. 블록 반환 기준 검색 품질은 AB-02의 `ranking_metrics`로 본다.
+`EvaluationCollector`는 녹화한 응답도 `to_execution_result(..., responses=)`로 넘긴다. 응답이 `{"documents": [...]}`인 호출(검증 단계 아래 호출 제외, 성공한 것만)의 문서는 호출 순서대로 `EvidenceView(kind="retrieval", id, doc_id, text, score, shown=False)`가 된다. id·text가 형식에 맞지 않는 문서와 JSON이 아닌 응답은 건너뛴다. 응답 본문은 `audit`에 들어가지 않는다. 근거는 검색 공급자가 돌려준 그대로이며 `retrieve`의 `minimum_score`·`limit` 후처리 전 값이다. 그래서 이 근거로 계산한 검색 지표는 블록의 실제 반환이 아니라 공급자 응답을 본다. 블록 반환 기준 검색 품질은 블록 직접 호출 평가의 `ranking_metrics`로 본다.
 
-### 사용
+### 호출
 
 ```python
+from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
+from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
+from motif.evaluation.scoring.package_metrics import summarize_outcomes
+
+
 async def judge(prompt: str) -> str: ...
 
 
@@ -314,7 +330,7 @@ summary = summarize_outcomes(outcomes)
 
 모르는 지표 이름, judge 없는 LLM 지표, 범위 밖 임계값은 채점 전에 `ValueError`다.
 
-### AB-03 한계
+### 한계
 
 - Ragas `ResponseRelevancy`(collections `AnswerRelevancy`)는 임베딩 모델이 필요해 넣지 않았다.
 - Ragas 비LLM 문맥 지표는 collections API에 대응 클래스가 없어 비공개 모듈(`ragas.metrics._context_recall`, `_context_precision`)에서 import한다. Ragas 0.5 이상에서는 깨질 수 있다.
@@ -322,27 +338,31 @@ summary = summarize_outcomes(outcomes)
 - DeepEval은 LLM을 쓰지 않는 `ToolCorrectnessMetric`도 `model=`이 없으면 API 키를 요구한다. judge를 부르면 실패하는 모델을 주입해 해결했다. LLM 지표는 `include_reason` 때문에 이유 생성 judge 호출이 하나 더 있다.
 - 실제 LLM으로는 돌리지 않았다. LLM 지표는 패키지 스키마에 맞춘 스크립트 judge로만 시험했다.
 
-## 사용
+## 검증 범위
 
-`run`은 감사 이벤트 JSONL(`agent.ext.audit_jsonl.JsonlAuditSink`가 쓰는 형식)을 재생해 채점한다. `run_id`가 케이스 `case_id`와 같은 기록을 그 케이스의 실행으로 본다. 기록이 없는 케이스, JSON이 아닌 줄, `run_id`가 없는 레코드는 입력 오류이거나 실행 실패이며 통과가 아니다. 출력(`output`)과 호출 본문은 감사 이벤트에 없으므로 이 경로에서는 `answer_path`·`expected_block_outputs`·검색 근거를 쓰는 채점은 할 수 없다.
+- agent-base-code 연동은 현재 agent-base-code의 표준 블록·검증기·효과 호출을 스크립트 모델로 실제 실행해 시험했다. 실제 LLM으로는 돌리지 않았다.
+- 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
+- 검색 A/B의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
 
-```bash
-motif-evaluation run --cases golden.jsonl --audit audit.jsonl --output run.json
-motif-evaluation gate --run run.json --policy policy.yaml --baseline base.json
-motif-evaluation compare --baseline base.json --candidate run.json   # 안전 악화 시 종료코드 1
-```
-
-## 개발·배포
+## 개발
 
 ```bash
 uv sync
-uv run pytest -q && uv run ruff check . && uv run mypy
+uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
 ```
 
-배포는 `pyproject.toml`의 `version`을 올리고 같은 값의 태그(`v0.1.0` 등)를 푸시하면 `.github/workflows/publish.yml`이 PyPI Trusted Publishing으로 올린다.
+`uv sync`는 수동으로 설치한 agent-base-code와 `sqlglot`을 지우므로 그 뒤에 다시 설치한다. DeepEval·Ragas 시험은 `uv sync --extra deepeval --extra ragas`로 설치했을 때만 돌고, 없으면 건너뛴다.
 
-## 검증되지 않은 것
+## 배포
 
-- AB-01~AB-04는 현재 agent-base-code의 표준 블록·검증기·효과 호출을 스크립트 모델로 실제 실행해 시험했다. 실제 LLM으로는 돌리지 않았다.
-- 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
-- 검색 A/B 의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
+`pyproject.toml`의 `version`을 올려 main에 머지한 뒤, 같은 값의 태그를 푸시한다. `.github/workflows/publish.yml`이 태그와 버전이 같은지 확인하고, 시험·빌드를 거쳐 PyPI Trusted Publishing으로 올린다.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+## 라이선스
+
+Apache-2.0
