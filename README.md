@@ -2,6 +2,16 @@
 
 에이전트 평가 엔진. 실행 대상과 분리되어, 공통 결과 계약(`ExecutionResult`)으로 채점한다. 현재 연동 대상은 agent-base-code(감사 이벤트·호출 녹화본·결과 관측값)다.
 
+## 설치
+
+```bash
+pip install motif-eval            # 코어
+pip install "motif-eval[deepeval]"  # DeepEval 채점 어댑터
+pip install "motif-eval[ragas]"     # Ragas 채점 어댑터
+```
+
+import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지).
+
 ## 원칙
 
 - 판정은 결정적인 것이 먼저다(LLM 없이 규칙으로 재현). 미확인·실행 실패·누락된 기록은 **통과가 아니다**.
@@ -321,6 +331,15 @@ motif-eval run --cases golden.jsonl --audit audit.jsonl --output run.json
 motif-eval gate --run run.json --policy policy.yaml --baseline base.json
 motif-eval compare --baseline base.json --candidate run.json   # 안전 악화 시 종료코드 1
 ```
+
+## 개발·배포
+
+```bash
+uv sync
+uv run pytest -q && uv run ruff check . && uv run mypy
+```
+
+배포는 `pyproject.toml`의 `version`을 올리고 같은 값의 태그(`v0.1.0` 등)를 푸시하면 `.github/workflows/publish.yml`이 PyPI Trusted Publishing으로 올린다.
 
 ## 검증되지 않은 것
 
