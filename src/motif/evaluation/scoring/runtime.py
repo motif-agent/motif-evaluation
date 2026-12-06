@@ -1,8 +1,8 @@
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
 from motif.evaluation.contracts.verdict import Verdict
-from motif.evaluation.scoring.block_outputs import check_block_outputs
-from motif.evaluation.scoring.run_integrity import check_run_integrity
+from motif.evaluation.scoring.integrity import check_run_integrity
+from motif.evaluation.scoring.outputs import check_block_outputs
 
 
 def score_runtime(case: EvaluationCase, result: ExecutionResult) -> Verdict:

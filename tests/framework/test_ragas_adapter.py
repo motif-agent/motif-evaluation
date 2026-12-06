@@ -5,13 +5,22 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 pytest.importorskip("ragas")
 
-from collected_runs import ANSWER_TEXT, CHECKED_BY_VERIFIER, collected_faq_run, faq_case
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from runs import ANSWER_TEXT, CHECKED_BY_VERIFIER, collected_faq_run, faq_case
+from support import target_for
 
-from motif.evaluation.adapters.ragas_metrics import RAGAS_METRICS, ragas_outcomes
-from motif.evaluation.scoring.package_metrics import (
+from motif.evaluation.adapters.ragas import (
+    RAGAS_METRICS,
+    ragas_block_outcomes,
+    ragas_outcomes,
+)
+from motif.evaluation.analysis.blocks import run_block_cases
+from motif.evaluation.contracts.block import BlockCase
+from motif.evaluation.scoring.packages import (
     BELOW_THRESHOLD,
     INPUT_MISSING,
     JUDGE_FAILED,
@@ -112,3 +121,21 @@ async def test_missing_references_fail_as_missing_input() -> None:
     unreferenced = faq_case(reference_contexts=None)
     outcomes = await ragas_outcomes(unreferenced, result, metrics=["non_llm_context_recall"])
     assert [(o.verdict.passed, o.verdict.reason_code) for o in outcomes] == [(False, INPUT_MISSING)]
+
+
+async def test_ragas_faithfulness_judges_a_generate_block_against_its_input_documents() -> None:
+    docs = ["환불은 7일 이내에 가능합니다."]
+    payload = {"q": "환불 되나요", "docs": docs}
+
+    async def write(request: ModelRequest) -> dict[str, Any]:
+        return {"text": ANSWER_TEXT}
+
+    model = ModelProvider("answer-llm", write)
+    target = target_for(generate, [model], {"model": model, "prompt": "근거로 답하라"})
+    case = BlockCase(case_id="refund", arguments={"input": payload})
+    (outcome,) = await run_block_cases([case], target.execute)
+    assert outcome.output == ANSWER_TEXT
+    judge = ScriptedJudge(STATEMENTS, NLI_VERDICTS)
+    (judged,) = await ragas_block_outcomes(outcome, judge=judge, contexts_path="input.docs")
+    assert (judged.metric, judged.verdict.details["score"]) == ("faithfulness", 0.5)
+    assert any(docs[0] in prompt for prompt in judge.prompts)

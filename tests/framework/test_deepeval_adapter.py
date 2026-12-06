@@ -5,19 +5,29 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 pytest.importorskip("deepeval")
 
-from collected_runs import (
+from motif.agent.blocks.answer import answer
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from runs import (
     ANSWER_TEXT,
     CHECKED_BY_VERIFIER,
     SEARCH_ROUTE,
     collected_faq_run,
     faq_case,
 )
+from support import target_for
 
-from motif.evaluation.adapters.deepeval_metrics import DEEPEVAL_METRICS, deepeval_outcomes
-from motif.evaluation.scoring.package_metrics import (
+from motif.evaluation.adapters.deepeval import (
+    DEEPEVAL_METRICS,
+    deepeval_block_outcomes,
+    deepeval_outcomes,
+)
+from motif.evaluation.adapters.runtime import converted_arguments, documents_of
+from motif.evaluation.analysis.blocks import run_block_cases
+from motif.evaluation.contracts.block import BlockCase
+from motif.evaluation.scoring.packages import (
     BELOW_THRESHOLD,
     INPUT_MISSING,
     JUDGE_FAILED,
@@ -156,3 +166,62 @@ async def test_outcomes_over_many_runs_are_summarized() -> None:
         "pass_rate": 0.5,
         "failures": {JUDGE_FAILED: 1},
     }
+
+
+async def answered_block_outcome() -> Any:
+    async def reply(request: ModelRequest) -> dict[str, Any]:
+        quote = {"evidence_id": "refund", "quote": "환불은 7일 이내에 가능합니다"}
+        return {"text": ANSWER_TEXT, "claims": [{"text": "7일", "citations": [quote]}]}
+
+    model = ModelProvider("answer-llm", reply)
+    target = target_for(
+        answer,
+        [model],
+        {"model": model},
+        arguments=converted_arguments({"documents": documents_of}),
+    )
+    case = BlockCase(
+        case_id="refund",
+        arguments={
+            "question": "환불 되나요",
+            "documents": [{"id": "refund", "text": "환불은 7일 이내에 가능합니다."}],
+        },
+    )
+    (outcome,) = await run_block_cases([case], target.execute)
+    return outcome
+
+
+async def test_a_block_outcome_is_judged_with_its_own_documents_as_context() -> None:
+    outcome = await answered_block_outcome()
+    assert outcome.error is None
+    judge = ScriptedJudge(json.dumps(HALF_SUPPORTED, ensure_ascii=False))
+    verdicts = by_metric(
+        await deepeval_block_outcomes(
+            outcome,
+            judge=judge,
+            question_path="question",
+            answer_path="text",
+            contexts_path="documents",
+        )
+    )
+    assert {name: v.details.get("score") for name, v in verdicts.items()} == {
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.5,
+    }
+    assert any("환불은 7일 이내에 가능합니다." in prompt for prompt in judge.prompts)
+    without_context = by_metric(
+        await deepeval_block_outcomes(
+            outcome, judge=judge, question_path="question", answer_path="text"
+        )
+    )
+    assert without_context["faithfulness"].reason_code == INPUT_MISSING
+    assert without_context["answer_relevancy"].passed
+    failed = outcome.model_copy(update={"error": "AnswerInvalid"})
+    (refused,) = await deepeval_block_outcomes(
+        failed,
+        judge=judge,
+        metrics=["answer_relevancy"],
+        question_path="question",
+        answer_path="text",
+    )
+    assert refused.verdict.reason_code == INPUT_MISSING

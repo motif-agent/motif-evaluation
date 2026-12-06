@@ -18,10 +18,10 @@ def events_of(result: ExecutionResult, kind: str) -> list[AuditEventView]:
 
 
 def unclosed_run(result: ExecutionResult) -> list[Finding]:
-    owned = [view for view in events_of(result, "run.started") if view.agent_id]
+    started = events_of(result, "run.started")
     closed = [view for view in result.audit if view.event_type in RUN_ENDS]
-    if owned and not closed:
-        return [Finding("RUN_UNCLOSED", f"{owned[0].agent_id}: {owned[0].run_id}")]
+    if started and not closed:
+        return [Finding("RUN_UNCLOSED", f"{started[0].agent_id or 'run'}: {started[0].run_id}")]
     return []
 
 

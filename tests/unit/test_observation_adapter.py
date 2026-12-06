@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from motif.evaluation.adapters.agent_base import codes_in, to_execution_result, token_counts
+from motif.evaluation.adapters.audit import codes_in, to_execution_result, token_counts
 
 RUN = "run-1"
 

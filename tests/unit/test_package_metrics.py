@@ -3,10 +3,10 @@ from typing import Any
 
 import pytest
 
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.audit import to_execution_result
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import EvidenceView, ExecutionResult, StepSummary
-from motif.evaluation.scoring.package_metrics import (
+from motif.evaluation.scoring.packages import (
     BELOW_THRESHOLD,
     INPUT_MISSING,
     JUDGE_FAILED,

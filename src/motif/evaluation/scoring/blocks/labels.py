@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from motif.evaluation.analysis.block_runner import ratio
+from motif.evaluation.analysis.blocks import ratio
 from motif.evaluation.contracts.block import BlockOutcome
 from motif.evaluation.scoring.blocks.counts import Metrics, f1_of, mean_of, prf
 
@@ -289,22 +289,4 @@ def resolve_date_metrics(outcomes: Sequence[BlockOutcome]) -> Metrics:
         "resolved_accuracy": ratio(resolved_correct, resolved_cases),
         "unresolved_accuracy": ratio(unresolved_correct, unresolved_cases),
         **decided_by_rates(decided, cases, RESOLVE_DATE_DECIDERS),
-    }
-
-
-def normalize_metrics(outcomes: Sequence[BlockOutcome]) -> Metrics:
-    cases = len(outcomes)
-    correct = 0
-    for outcome in outcomes:
-        expected = outcome.case.expected
-        if not isinstance(expected, str):
-            raise ValueError(
-                f"scoring/blocks/labels.py: expected: case '{outcome.case.case_id}' "
-                "must be a string"
-            )
-        correct += outcome.succeeded and outcome.output == expected
-    return {
-        "cases": cases,
-        "failed": sum(not o.succeeded for o in outcomes),
-        "exact_match": ratio(correct, cases),
     }

@@ -12,21 +12,23 @@ from ragas.metrics._context_precision import NonLLMContextPrecisionWithReference
 from ragas.metrics._context_recall import NonLLMContextRecall  # noqa: E402
 from ragas.metrics.collections import Faithfulness  # noqa: E402
 
+from motif.evaluation.contracts.block import BlockOutcome  # noqa: E402
 from motif.evaluation.contracts.case import EvaluationCase  # noqa: E402
 from motif.evaluation.contracts.result import ExecutionResult  # noqa: E402
-from motif.evaluation.scoring.package_metrics import (  # noqa: E402
+from motif.evaluation.scoring.packages import (  # noqa: E402
     Judge,
     JudgeCalls,
     JudgeUnavailable,
     MetricInputs,
     MetricOutcome,
     MetricSpec,
+    block_package_outcomes,
     package_outcomes,
     requiring,
 )
 
 PACKAGE = "ragas"
-MODULE = "adapters/ragas_metrics.py"
+MODULE = "adapters/ragas.py"
 PRECISION_EPSILON_DIGITS = 9
 
 
@@ -106,5 +108,31 @@ async def ragas_outcomes(
         metrics=metrics,
         judge=judge,
         answer_path=answer_path,
+        thresholds=thresholds,
+    )
+
+
+RAGAS_BLOCK_METRICS = ("faithfulness",)
+
+
+async def ragas_block_outcomes(
+    outcome: BlockOutcome,
+    *,
+    judge: Judge | None = None,
+    metrics: Sequence[str] = RAGAS_BLOCK_METRICS,
+    question_path: str = "input",
+    answer_path: str = "",
+    contexts_path: str | None = None,
+    thresholds: Mapping[str, float] | None = None,
+) -> tuple[MetricOutcome, ...]:
+    return await block_package_outcomes(
+        PACKAGE,
+        RAGAS_SPECS,
+        outcome,
+        metrics=metrics,
+        judge=judge,
+        question_path=question_path,
+        answer_path=answer_path,
+        contexts_path=contexts_path,
         thresholds=thresholds,
     )

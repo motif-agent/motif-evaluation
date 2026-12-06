@@ -28,6 +28,7 @@ STATUS_BY_RELEASE_DECISION = {
     "block": Status.BLOCKED,
     "human_review": Status.WAITING_APPROVAL,
 }
+AGENT_UNIT_EVENTS = frozenset({"block.started", "block.completed", "block.failed"})
 BLOCK_ENDS = {"block.completed": "ok", "block.failed": "failed"}
 OPERATION_ENDS = {"operation.completed": "ok", "operation.failed": "failed"}
 VIEW_FIELDS = frozenset(AuditEventView.model_fields)
@@ -178,6 +179,8 @@ def steps_of(
     builder = StepBuilder(requests)
     for view in views:
         kind = view.event_type
+        if kind in AGENT_UNIT_EVENTS and view.attributes.get("unit") == "agent":
+            continue
         if kind == "block.started":
             builder.open("block", view, "block", view.node_id or "")
         elif kind in BLOCK_ENDS:
@@ -308,7 +311,7 @@ def group_by_run(records: Iterable[Mapping[str, Any]]) -> dict[str, list[Mapping
     for record in records:
         run_id = record.get("run_id")
         if not isinstance(run_id, str) or not run_id:
-            raise ValueError("adapters/agent_base.py: run_id: every audit record needs a run_id")
+            raise ValueError("adapters/audit.py: run_id: every audit record needs a run_id")
         grouped.setdefault(run_id, []).append(record)
     return grouped
 
@@ -320,7 +323,5 @@ class AuditReplayTarget:
     async def execute(self, case: EvaluationCase) -> ExecutionResult:
         events = self._events_by_run.get(case.case_id)
         if not events:
-            raise KeyError(
-                f"adapters/agent_base.py: run '{case.case_id}': no audit events recorded"
-            )
+            raise KeyError(f"adapters/audit.py: run '{case.case_id}': no audit events recorded")
         return to_execution_result(events)

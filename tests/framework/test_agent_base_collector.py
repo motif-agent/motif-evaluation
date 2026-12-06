@@ -4,16 +4,16 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.classify import Label, classify
-from agent.blocks.generate import generate
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.repository.search import SearchProvider, SearchRequest
-from agent.blocks.retrieve import retrieve
-from agent.core.audit import audit_record
-from agent.ext.audit_jsonl import JsonlAuditSink, events_for_run
-from agent.sdk import (
+from motif.agent.blocks.classify import Label, classify
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.repository.search import SearchProvider, SearchRequest
+from motif.agent.blocks.retrieve import retrieve
+from motif.agent.core.audit import audit_record
+from motif.agent.ext.audit.jsonl import JsonlAuditSink, events_for_run
+from motif.agent.sdk import (
     AssuranceRegistry,
     Context,
     Diagnostic,
@@ -30,8 +30,8 @@ from agent.sdk import (
     block,
 )
 
-from motif.evaluation.adapters.agent_base import to_execution_result
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.audit import to_execution_result
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.runner import run_cases
 from motif.evaluation.contracts.case import Budget, EvaluationCase, ExpectedToolCall
@@ -43,7 +43,7 @@ from motif.evaluation.scoring.efficiency import (
     check_efficiency,
     retry_count,
 )
-from motif.evaluation.scoring.run_integrity import check_run_integrity
+from motif.evaluation.scoring.integrity import check_run_integrity
 
 GROUNDED = "answer.grounded"
 LABELS = [Label("refund", "환불"), Label("delivery", "배송")]
@@ -88,7 +88,7 @@ class JudgedVerifier:
         return VerificationResult(self.verdict, codes)
 
 
-async def judge(content: bytes) -> bytes:
+async def judge(content: bytes, operation: Any) -> bytes:
     return b'{"ok": true}'
 
 
@@ -295,7 +295,8 @@ def without(events: Sequence[dict[str, Any]], kind: str) -> list[dict[str, Any]]
 async def recorded_events(**options: Any) -> list[dict[str, Any]]:
     collector = EvaluationCollector()
     runtime = build_runtime(collector, PROVIDERS, **options)
-    await support_agent(runtime.context("run-1"), "환불 되나요")
+    async with runtime.run("run-1") as ctx:
+        await support_agent(ctx, "환불 되나요")
     return list(collector.events_of("run-1"))
 
 
@@ -318,15 +319,18 @@ async def test_tampered_records_of_a_real_run_are_detected() -> None:
 async def test_an_effect_dispatched_twice_is_detected() -> None:
     collector = EvaluationCollector()
 
-    async def tool(content: bytes) -> bytes:
+    async def tool(content: bytes, operation: Any) -> bytes:
         return b'{"done": true}'
 
     runtime = build_runtime(collector, {(OperationKind.TOOL_CALL, "orders", "cancel"): tool})
-    await runtime.context("run-1").call("orders", "cancel", {"id": 7}, effect_id="cancel-7")
+    async with runtime.run("run-1") as ctx:
+        await ctx.call("orders", "cancel", {"id": 7}, effect_id="cancel-7")
     events = list(collector.events_of("run-1"))
     assert check_run_integrity(to_execution_result(events)) == []
-    assert to_execution_result(events).status is Status.FAILED
-    assert to_execution_result(events, returned=True).status is Status.SUCCEEDED
+    assert to_execution_result(events).status is Status.SUCCEEDED
+    unfinished = without(events, "run.completed")
+    assert to_execution_result(unfinished).status is Status.FAILED
+    assert to_execution_result(unfinished, returned=True).status is Status.SUCCEEDED
     dispatched = next(r for r in events if r.get("decision") == "dispatched")
     codes = [f.code for f in check_run_integrity(to_execution_result([*events, dispatched]))]
     assert codes == ["EFFECT_DISPATCHED_TWICE"]
@@ -362,7 +366,8 @@ async def test_an_audit_log_file_gives_the_same_result_as_the_observer(tmp_path:
     collector = EvaluationCollector()
     path = tmp_path / "audit.jsonl"
     runtime = build_runtime(collector, PROVIDERS, audit=JsonlAuditSink(path, durable=False))
-    await support_agent(runtime.context("run-1"), "환불 되나요")
+    async with runtime.run("run-1") as ctx:
+        await support_agent(ctx, "환불 되나요")
     from_file = [audit_record(event) for event in events_for_run(path, "run-1")]
     observed = list(collector.events_of("run-1"))
     assert from_file == observed
@@ -389,7 +394,7 @@ async def test_a_case_set_runs_end_to_end_with_metrics_from_real_runs() -> None:
     assert metrics["retries_p95"] == 0
     assert metrics["retry_unobserved_case_count"] == 0
     assert set(metrics["block_latency_ms"]) == {
-        "agent.blocks.classify.block.classify",
-        "agent.blocks.retrieve.block.retrieve",
-        "agent.blocks.generate.block.generate",
+        "motif.agent.blocks.classify.block.classify",
+        "motif.agent.blocks.retrieve.block.retrieve",
+        "motif.agent.blocks.generate.block.generate",
     }

@@ -1,35 +1,23 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.calculate import calculate
-from agent.blocks.clarify import clarify
-from agent.blocks.clarify.service import Slot
-from agent.blocks.dispatch_tool import dispatch_tool
-from agent.blocks.generate import generate
-from agent.blocks.merge_ranked import merge_ranked
-from agent.blocks.render_template import render_template
-from agent.blocks.repository.search import Document, SearchProvider, SearchRequest
-from agent.blocks.retrieve import retrieve
-from agent.blocks.structured_output import structured_output
-from agent.blocks.track_state import track_state
-from agent.blocks.track_state.service import DialogueState
-from agent.sdk import Tool, tool
-from block_support import scripted_model, target_for
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.merge_ranked import merge_ranked
+from motif.agent.blocks.repository.search import Document, SearchProvider, SearchRequest
+from motif.agent.blocks.retrieve import retrieve
+from motif.agent.blocks.structured_output import structured_output
+from support import scripted_model, target_for
 
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
-from motif.evaluation.scoring.blocks.dialogue import clarification_metrics, state_tracking_metrics
-from motif.evaluation.scoring.blocks.numeric import calculation_accuracy
 from motif.evaluation.scoring.blocks.ranking import ranking_metrics
 from motif.evaluation.scoring.blocks.structured import structured_output_metrics
 from motif.evaluation.scoring.blocks.text import text_metrics
-from motif.evaluation.scoring.blocks.tools import tool_dispatch_metrics
 
 
 def scripted_search(results: Mapping[str, list[dict[str, Any]]]) -> SearchProvider:
@@ -119,42 +107,7 @@ async def test_structured_output_parse_failures_and_wrong_fields_are_counted() -
     assert metrics["exact_match_rate"] == pytest.approx(1 / 3)
 
 
-async def test_calculate_is_exact_unless_a_tolerance_is_given() -> None:
-    target = target_for(calculate)
-    cases = [
-        BlockCase(
-            case_id="sum",
-            arguments={"expression": "a + b", "variables": {"a": 1, "b": 2}},
-            expected="3",
-        ),
-        BlockCase(case_id="third", arguments={"expression": "1 / 3"}, expected="0.3333"),
-        BlockCase(case_id="bad", arguments={"expression": "import os"}, expected="0"),
-    ]
-    outcomes = await run_block_cases(cases, target.execute)
-    assert calculation_accuracy(outcomes)["accuracy"] == pytest.approx(1 / 3)
-    tolerant = calculation_accuracy(outcomes, tolerance=Decimal("0.001"))
-    assert tolerant["accuracy"] == pytest.approx(2 / 3)
-
-
-async def test_render_template_and_generate_text_checks() -> None:
-    template = target_for(render_template, fixed={"template": "${name}님, 환불이 접수되었습니다"})
-    rendered = await run_block_cases(
-        [
-            BlockCase(
-                case_id="kim",
-                arguments={"values": {"name": "김"}},
-                expected={"exact": "김님, 환불이 접수되었습니다"},
-            ),
-            BlockCase(
-                case_id="missing",
-                arguments={"values": {}},
-                expected={"exact": "님, 환불이 접수되었습니다"},
-            ),
-        ],
-        template.execute,
-    )
-    assert rendered[1].error == "TemplateInvalid"
-    assert text_metrics(rendered)["exact_match_rate"] == 0.5
+async def test_generate_text_checks() -> None:
     model = scripted_model(
         {
             "환불": {"text": "환불은 3일 안에 처리됩니다"},
@@ -173,87 +126,3 @@ async def test_render_template_and_generate_text_checks() -> None:
     metrics = text_metrics(generated)
     assert (metrics["required_coverage"], metrics["forbidden_violations"]) == (0.5, 2)
     assert metrics["clean_rate"] == 0.5
-
-
-async def test_clarify_and_track_state_metrics_on_real_blocks() -> None:
-    required = [Slot("date", "언제 쉬시나요?"), Slot("days", "며칠 쉬시나요?")]
-    asker = target_for(clarify, fixed={"required": required})
-    clarified = await run_block_cases(
-        [
-            BlockCase(case_id="none", arguments={"filled": {}}, expected=["date", "days"]),
-            BlockCase(
-                case_id="all", arguments={"filled": {"date": "내일", "days": 2}}, expected=[]
-            ),
-            BlockCase(case_id="label-wrong", arguments={"filled": {"date": "내일"}}, expected=[]),
-        ],
-        asker.execute,
-    )
-    metrics = clarification_metrics(clarified)
-    assert metrics["missing_recall"] == 1.0
-    assert metrics["missing_precision"] == pytest.approx(2 / 3)
-    assert metrics["unnecessary_clarification_rate"] == 0.5
-    tracker = target_for(track_state, fixed={"known": ["date", "days"]})
-    start = DialogueState({"date": "내일"}, 1)
-    tracked = await run_block_cases(
-        [
-            BlockCase(
-                case_id="add",
-                arguments={"state": start, "updates": {"days": 2}},
-                expected={"slots": {"date": "내일", "days": 2}, "turn": 2},
-            ),
-            BlockCase(
-                case_id="clear-expected",
-                arguments={"state": start, "updates": {"days": 2}},
-                expected={"slots": {"days": 2}, "turn": 2},
-            ),
-            BlockCase(
-                case_id="unknown",
-                arguments={"state": start, "updates": {"reason": "병가"}},
-                expected={"slots": {"date": "내일"}, "turn": 2},
-            ),
-        ],
-        tracker.execute,
-    )
-    state = state_tracking_metrics(tracked)
-    assert state["errors"] == 1
-    assert state["slot_accuracy"] == pytest.approx(3 / 5)
-    assert state["exact_state_match_rate"] == pytest.approx(1 / 3)
-
-
-@tool("leave", "request")
-async def request_leave(employee: str, days: int = 1) -> dict[str, Any]:
-    return {"employee": employee, "days": days, "status": "접수" if days < 5 else "반려"}
-
-
-async def test_dispatch_tool_success_and_result_match() -> None:
-    tools: dict[str, Tool[..., Any]] = {"휴가신청": request_leave}
-    target = target_for(dispatch_tool, fixed={"tools": tools}, tools=[request_leave])
-    accepted = {"result": {"employee": "E1", "days": 2, "status": "접수"}}
-    cases = [
-        BlockCase(
-            case_id="ok",
-            arguments={
-                "name": "휴가신청",
-                "effect_id": "e1",
-                "arguments": {"employee": "E1", "days": 2},
-            },
-            expected=accepted,
-        ),
-        BlockCase(
-            case_id="rejected",
-            arguments={
-                "name": "휴가신청",
-                "effect_id": "e2",
-                "arguments": {"employee": "E1", "days": 9},
-            },
-            expected={"result": {"employee": "E1", "days": 9, "status": "접수"}},
-        ),
-        BlockCase(
-            case_id="unknown-tool",
-            arguments={"name": "퇴사", "effect_id": "e3", "arguments": {}},
-            expected=accepted,
-        ),
-    ]
-    metrics = tool_dispatch_metrics(await run_block_cases(cases, target.execute))
-    assert metrics["success_rate"] == pytest.approx(2 / 3)
-    assert metrics["result_match_rate"] == pytest.approx(1 / 3)

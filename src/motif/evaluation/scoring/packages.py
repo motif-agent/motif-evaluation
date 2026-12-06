@@ -1,3 +1,4 @@
+import json
 import math
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -6,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from motif.evaluation.contracts.block import BlockOutcome
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
 from motif.evaluation.contracts.verdict import Verdict
@@ -22,7 +24,7 @@ SCORE_MISSING = "SCORE_MISSING"
 SCORE_INVALID = "SCORE_INVALID"
 AGENT_CALL_TYPES = ("tool", "llm")
 DETAIL_LIMIT = 300
-MODULE = "scoring/package_metrics.py"
+MODULE = "scoring/packages.py"
 
 
 @dataclass(frozen=True)
@@ -35,12 +37,19 @@ class MetricInputs:
     reference_contexts: tuple[str, ...]
 
 
-def answer_at(output: Any, path: str) -> str | None:
-    value = output
+ABSENT = object()
+
+
+def value_at(value: Any, path: str) -> Any:
     for key in path.split(".") if path else ():
         if not isinstance(value, Mapping) or key not in value:
-            return None
+            return ABSENT
         value = value[key]
+    return value
+
+
+def answer_at(output: Any, path: str) -> str | None:
+    value = value_at(output, path)
     return value if isinstance(value, str) and value.strip() else None
 
 
@@ -65,6 +74,54 @@ def metric_inputs(case: EvaluationCase, result: ExecutionResult, answer_path: st
         tools_called=agent_call_names(result),
         expected_tools=expected_tool_names(case),
         reference_contexts=tuple(text for text in case.reference_contexts or () if text),
+    )
+
+
+def argument_text(outcome: BlockOutcome, path: str) -> str:
+    value = value_at(outcome.case.arguments, path)
+    if value is ABSENT or value is None:
+        raise ValueError(
+            f"{MODULE}: question_path: case '{outcome.case.case_id}' has no argument at '{path}'"
+        )
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return text
+
+
+def context_texts(outcome: BlockOutcome, path: str | None) -> tuple[str, ...]:
+    if path is None:
+        return ()
+    value = value_at(outcome.case.arguments, path)
+    if not isinstance(value, list):
+        raise ValueError(
+            f"{MODULE}: contexts_path: case '{outcome.case.case_id}' needs a list at '{path}'"
+        )
+    texts: list[str] = []
+    for item in value:
+        text = item.get("text") if isinstance(item, Mapping) else item
+        if not isinstance(text, str):
+            raise ValueError(
+                f"{MODULE}: contexts_path: case '{outcome.case.case_id}': each context must be "
+                "a string or an object with 'text'"
+            )
+        if text.strip():
+            texts.append(text)
+    return tuple(texts)
+
+
+def block_metric_inputs(
+    outcome: BlockOutcome,
+    *,
+    question_path: str,
+    answer_path: str,
+    contexts_path: str | None,
+) -> MetricInputs:
+    return MetricInputs(
+        question=argument_text(outcome, question_path),
+        answer=None if outcome.error is not None else answer_at(outcome.output, answer_path),
+        contexts=context_texts(outcome, contexts_path),
+        tools_called=(),
+        expected_tools=(),
+        reference_contexts=(),
     )
 
 
@@ -236,13 +293,54 @@ async def package_outcomes(
     answer_path: str,
     thresholds: Mapping[str, float] | None,
 ) -> tuple[MetricOutcome, ...]:
-    chosen = selected_specs(specs, metrics, judge, thresholds or {})
     inputs = metric_inputs(case, result, answer_path)
+    return await measured_outcomes(
+        package, specs, case.case_id, inputs, metrics=metrics, judge=judge, thresholds=thresholds
+    )
+
+
+async def measured_outcomes(
+    package: str,
+    specs: Mapping[str, MetricSpec],
+    case_id: str,
+    inputs: MetricInputs,
+    *,
+    metrics: Sequence[str],
+    judge: Judge | None,
+    thresholds: Mapping[str, float] | None,
+) -> tuple[MetricOutcome, ...]:
+    chosen = selected_specs(specs, metrics, judge, thresholds or {})
     outcomes: list[MetricOutcome] = []
     for spec, threshold in chosen:
         verdict = await measured_verdict(spec, threshold, inputs, judge)
-        outcomes.append(MetricOutcome(case.case_id, package, spec.name, verdict))
+        outcomes.append(MetricOutcome(case_id, package, spec.name, verdict))
     return tuple(outcomes)
+
+
+async def block_package_outcomes(
+    package: str,
+    specs: Mapping[str, MetricSpec],
+    outcome: BlockOutcome,
+    *,
+    metrics: Sequence[str],
+    judge: Judge | None,
+    question_path: str,
+    answer_path: str,
+    contexts_path: str | None,
+    thresholds: Mapping[str, float] | None,
+) -> tuple[MetricOutcome, ...]:
+    inputs = block_metric_inputs(
+        outcome, question_path=question_path, answer_path=answer_path, contexts_path=contexts_path
+    )
+    return await measured_outcomes(
+        package,
+        specs,
+        outcome.case.case_id,
+        inputs,
+        metrics=metrics,
+        judge=judge,
+        thresholds=thresholds,
+    )
 
 
 def summarize_outcomes(outcomes: Iterable[MetricOutcome]) -> dict[str, dict[str, Any]]:

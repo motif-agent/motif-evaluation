@@ -7,7 +7,6 @@ import pytest
 from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.scoring.blocks.sql import (
     execution_accuracy,
-    query_result_accuracy,
     rows_equivalent,
     sql_validity,
 )
@@ -119,29 +118,6 @@ def test_malformed_gold_is_refused(database: Path, expected: Any) -> None:
         execution_accuracy([outcome(expected, "SELECT 1")], database)
 
 
-def test_query_results_compare_returned_rows() -> None:
-    expected = {"rows": [[1, "서울"], [3, "서울"]]}
-    metrics = query_result_accuracy(
-        [
-            outcome(expected, {"columns": ["id", "region"], "rows": [[3, "서울"], [1, "서울"]]}),
-            outcome(
-                {**expected, "ordered": True},
-                {"columns": ["id"], "rows": [[3, "서울"], [1, "서울"]]},
-            ),
-            outcome(expected, {"columns": [], "rows": [[1, "서울"]]}),
-            outcome(expected, error="SqlInvalid"),
-            outcome(expected, "rows"),
-        ]
-    )
-    assert metrics == {"cases": 5, "errors": 1, "correct": 1, "result_accuracy": 0.2}
-    assert query_result_accuracy([])["result_accuracy"] is None
-
-
-def test_query_results_need_expected_rows() -> None:
-    with pytest.raises(ValueError, match="scoring/blocks/sql.py: expected"):
-        query_result_accuracy([outcome({"sql": "SELECT 1"}, {"rows": []})])
-
-
 def test_generated_sql_cannot_lift_the_read_only_guard_for_later_cases(database: Path) -> None:
     gold = {"sql": "SELECT count(*) FROM orders"}
     metrics = execution_accuracy(
@@ -161,5 +137,3 @@ def test_generated_sql_cannot_lift_the_read_only_guard_for_later_cases(database:
 def test_an_error_is_wrong_even_when_an_output_is_attached(database: Path) -> None:
     sql = "SELECT id FROM orders"
     assert execution_accuracy([outcome({"sql": sql}, sql, error="X")], database)["correct"] == 0
-    rows = {"columns": ["id"], "rows": [[1]]}
-    assert query_result_accuracy([outcome({"rows": [[1]]}, rows, error="X")])["correct"] == 0

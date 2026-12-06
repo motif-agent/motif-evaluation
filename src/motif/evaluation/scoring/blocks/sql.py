@@ -4,7 +4,7 @@ from collections.abc import Hashable, Sequence
 from pathlib import Path
 from typing import Any
 
-from motif.evaluation.analysis.block_runner import ratio
+from motif.evaluation.analysis.blocks import ratio
 from motif.evaluation.contracts.block import BlockOutcome
 
 
@@ -103,27 +103,4 @@ def execution_accuracy(
         "execution_errors": execution_errors,
         "correct": correct,
         "execution_accuracy": ratio(correct, scored),
-    }
-
-
-def returned_rows(outcome: BlockOutcome) -> list[Any] | None:
-    output = outcome.output
-    if outcome.error is not None or not isinstance(output, dict):
-        return None
-    rows = output.get("rows")
-    return rows if isinstance(rows, list) else None
-
-
-def query_result_accuracy(outcomes: Sequence[BlockOutcome]) -> dict[str, float | int | None]:
-    correct = 0
-    for outcome in outcomes:
-        expected = expected_mapping(outcome, "rows", list)
-        ordered = ordered_flag(outcome, expected)
-        rows = returned_rows(outcome)
-        correct += rows is not None and rows_equivalent(rows, expected["rows"], ordered=ordered)
-    return {
-        "cases": len(outcomes),
-        "errors": sum(outcome.error is not None for outcome in outcomes),
-        "correct": correct,
-        "result_accuracy": ratio(correct, len(outcomes)),
     }

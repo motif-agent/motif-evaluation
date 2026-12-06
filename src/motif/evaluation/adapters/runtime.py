@@ -1,22 +1,28 @@
+import base64
+import binascii
 import dataclasses
 import json
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
-from agent.core.audit import AuditEvent, audit_record
-from agent.core.kernel import Adapter, Route
-from agent.core.principal import PrincipalContext
-from agent.core.release import ReleaseResult
-from agent.ext.replay import Recorder, Recording, RecordingLedger, RecordVault
-from agent.sdk import current_operation_id
-from agent.sdk.nodes import route_text
-from agent.sdk.runtime import Context, Runtime
+from motif.agent.blocks.repository.search import Document
+from motif.agent.core.assurance.release import ReleaseResult
+from motif.agent.core.audit import AuditEvent, audit_record
+from motif.agent.core.mediation.kernel import Adapter, Route
+from motif.agent.core.mediation.principal import PrincipalContext
+from motif.agent.ext.replay.recording import Recorder, Recording, RecordingLedger, RecordVault
+from motif.agent.sdk import Runtime, current_operation_id
+from motif.agent.sdk.agents.nodes import route_text
+from motif.agent.sdk.execution.adapters import JsonFunction
+from motif.agent.sdk.execution.development import development_adapters
+from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.audit import to_execution_result
 from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult, Status
@@ -63,6 +69,63 @@ def plain(value: Any) -> Any:
 
 def case_arguments(case: BlockCase) -> Mapping[str, Any]:
     return case.arguments
+
+
+Converter = Callable[[Any], Any]
+
+
+def converted_arguments(
+    converters: Mapping[str, Converter], base: BlockArguments = case_arguments
+) -> BlockArguments:
+    def arguments(case: BlockCase) -> Mapping[str, Any]:
+        given = dict(base(case))
+        for name, convert in converters.items():
+            if name in given:
+                given[name] = convert(given[name])
+        return given
+
+    return arguments
+
+
+def documents_of(value: Any) -> tuple[Document, ...]:
+    if not isinstance(value, list):
+        raise ValueError("adapters/runtime.py: documents: must be a list")
+    documents: list[Document] = []
+    for item in value:
+        if not isinstance(item, Mapping) or not {"id", "text"} <= set(item):
+            raise ValueError("adapters/runtime.py: documents: each item needs 'id' and 'text'")
+        documents.append(
+            Document(
+                id=item["id"],
+                text=item["text"],
+                score=item.get("score"),
+                metadata=dict(item.get("metadata") or {}),
+            )
+        )
+    return tuple(documents)
+
+
+def decoded_base64(value: Any) -> bytes:
+    if not isinstance(value, str):
+        raise ValueError("adapters/runtime.py: bytes: must be a base64 string")
+    try:
+        return base64.b64decode(value, validate=True)
+    except binascii.Error as error:
+        raise ValueError("adapters/runtime.py: bytes: not valid base64") from error
+
+
+def file_bytes_under(root: Path) -> Converter:
+    base = root.resolve()
+
+    def read(value: Any) -> bytes:
+        if not isinstance(value, str) or not value:
+            raise ValueError("adapters/runtime.py: file: must be a relative path")
+        path = (base / value).resolve()
+        if not path.is_relative_to(base):
+            raise ValueError(f"adapters/runtime.py: file: '{value}' is outside {base}")
+        return path.read_bytes()
+
+    return read
 
 
 def output_of(returned: Any) -> Any:
@@ -129,6 +192,19 @@ class EvaluationCollector:
             for route, adapter in adapters.items()
         }
 
+    def development_options(
+        self,
+        *,
+        models: Mapping[str, JsonFunction] | None = None,
+        providers: Sequence[Any] = (),
+        adapters: Mapping[Route, Adapter] | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "adapters": self.recorded(development_adapters(models or {}, providers, adapters)),
+            "observers": [self],
+            "result_observers": [self],
+        }
+
     def events_of(self, run_id: str) -> tuple[dict[str, Any], ...]:
         return tuple(record for record in self._events if record["run_id"] == run_id)
 
@@ -179,22 +255,25 @@ class AgentTarget:
         self._arguments = arguments
         self._principals = dict(principals or {})
 
-    def context_for(self, case: EvaluationCase, run_id: str) -> Context:
+    def principal_for(self, case: EvaluationCase) -> PrincipalContext:
         if case.principal is None:
-            return self._runtime.context(run_id)
+            return DEFAULT_PRINCIPAL
         principal = self._principals.get(case.principal)
         if principal is None:
             raise KeyError(
-                f"adapters/agent_base_runtime.py: principal '{case.principal}': "
+                f"adapters/runtime.py: principal '{case.principal}': "
                 "not configured in AgentTarget(principals=...)"
             )
-        return self._runtime.context(run_id, principal)
+        return principal
 
     async def execute(self, case: EvaluationCase) -> ExecutionResult:
-        run_id = f"{case.case_id}-{uuid.uuid4().hex[:12]}"
-        context = self.context_for(case, run_id)
+        external_id = f"{case.case_id}-{uuid.uuid4().hex[:12]}"
+        run_id = external_id
+        principal = self.principal_for(case)
         try:
-            returned = await self._agent(context, **self._arguments(case))
+            async with self._runtime.run(external_id, principal) as context:
+                run_id = context.run_id
+                returned = await self._agent(context, **self._arguments(case))
         except Exception as error:
             failed = self._collector.result_of(run_id)
             return failed.model_copy(
@@ -220,10 +299,12 @@ class BlockTarget:
         self._arguments = arguments
 
     async def execute(self, case: BlockCase) -> BlockOutcome:
-        run_id = f"{case.case_id}-{uuid.uuid4().hex[:12]}"
-        context = self._runtime.context(run_id)
+        external_id = f"{case.case_id}-{uuid.uuid4().hex[:12]}"
+        run_id = external_id
         try:
-            returned = await self._block(context, **self._fixed, **self._arguments(case))
+            async with self._runtime.run(external_id) as context:
+                run_id = context.run_id
+                returned = await self._block(context, **self._fixed, **self._arguments(case))
         except Exception as error:
             failed = self._collector.result_of(run_id)
             return BlockOutcome(case=case, error=type(error).__name__, result=failed)
