@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import yaml
 
-from motif.evaluation.adapters.agent_base import AuditReplayTarget
+from motif.evaluation.adapters.audit import AuditReplayTarget
 from motif.evaluation.analysis.aggregate import percentile, summarize
 from motif.evaluation.analysis.runner import run_cases
 from motif.evaluation.cli import main

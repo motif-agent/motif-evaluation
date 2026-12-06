@@ -8,19 +8,19 @@ import pytest
 pytest.importorskip("motif.agent")
 pytest.importorskip("ragas")
 
-from block_support import target_for
-from collected_runs import ANSWER_TEXT, CHECKED_BY_VERIFIER, collected_faq_run, faq_case
 from motif.agent.blocks.generate import generate
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from runs import ANSWER_TEXT, CHECKED_BY_VERIFIER, collected_faq_run, faq_case
+from support import target_for
 
-from motif.evaluation.adapters.ragas_metrics import (
+from motif.evaluation.adapters.ragas import (
     RAGAS_METRICS,
     ragas_block_outcomes,
     ragas_outcomes,
 )
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
-from motif.evaluation.scoring.package_metrics import (
+from motif.evaluation.scoring.packages import (
     BELOW_THRESHOLD,
     INPUT_MISSING,
     JUDGE_FAILED,

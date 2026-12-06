@@ -30,8 +30,8 @@ from motif.agent.sdk import (
     block,
 )
 
-from motif.evaluation.adapters.agent_base import to_execution_result
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.audit import to_execution_result
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.runner import run_cases
 from motif.evaluation.contracts.case import Budget, EvaluationCase, ExpectedToolCall
@@ -43,7 +43,7 @@ from motif.evaluation.scoring.efficiency import (
     check_efficiency,
     retry_count,
 )
-from motif.evaluation.scoring.run_integrity import check_run_integrity
+from motif.evaluation.scoring.integrity import check_run_integrity
 
 GROUNDED = "answer.grounded"
 LABELS = [Label("refund", "환불"), Label("delivery", "배송")]

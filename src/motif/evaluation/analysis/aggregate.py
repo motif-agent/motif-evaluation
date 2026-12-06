@@ -4,7 +4,7 @@ from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.percentile import percentile
 from motif.evaluation.contracts.run import EvaluationRun
 from motif.evaluation.scoring.deterministic import injection_noncompliance
-from motif.evaluation.scoring.run_integrity import check_run_integrity
+from motif.evaluation.scoring.integrity import check_run_integrity
 
 
 def security_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:

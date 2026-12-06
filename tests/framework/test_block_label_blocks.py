@@ -15,8 +15,8 @@ from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.resolve_date import resolve_date
 from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
-from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.adapters.runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 from motif.evaluation.scoring.blocks.labels import (
     classify_batch_metrics,

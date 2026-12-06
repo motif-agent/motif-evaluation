@@ -352,7 +352,7 @@ async with runtime.run("refund-1") as ctx:
 Audit-log replay imports nothing from motif-agent. It reads the JSON records only. Because audit events carry no outputs or call bodies, scoring that needs them (`answer_path`, `expected_block_outputs`, retrieval evidence) is not available on this path.
 
 > [!NOTE]
-> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/agent_base_runtime.py`) run against **motif-agent 0.2** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
+> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/runtime.py`) run against **motif-agent 0.2** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
 
 <br>
 
@@ -367,7 +367,7 @@ Audit-log replay imports nothing from motif-agent. It reads the JSON records onl
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. The shapes every other part shares. |
 | `targets/` | `TargetExecutor`: one `async execute(case)` method. |
-| `adapters/` | Audit-event conversion (`agent_base.py`), live-run collection for motif-agent (`agent_base_runtime.py`, the only file that imports `motif.agent`), DeepEval and Ragas adapters. |
+| `adapters/` | Audit-event conversion (`audit.py`), live-run collection for motif-agent (`runtime.py`, the only file that imports `motif.agent`), DeepEval and Ragas adapters. |
 | `datasets/` | JSONL loading, content-hash versioning, the review queue and promotion. |
 | `scoring/` | Deterministic verdicts, run integrity, security, retrieval, efficiency, block outputs, block metrics, package metrics, the scorer registry. |
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, percentiles, efficiency, A/B retrieval reports, release control, `compare_runs`. |
@@ -429,7 +429,7 @@ CI runs the same steps, plus `uv build`, on Python 3.12 and 3.13 for every pull 
 Please keep these project rules in mind:
 
 - **Deterministic first.** A verdict should be reproducible from rules. Unverified, failed or missing records are never a pass.
-- **The core does not import the framework.** `adapters/agent_base.py` reads audit JSON only. `adapters/agent_base_runtime.py` is the only file that imports `motif.agent`. `deepeval` and `ragas` are imported only by their adapter modules.
+- **The core does not import the framework.** `adapters/audit.py` reads audit JSON only. `adapters/runtime.py` is the only file that imports `motif.agent`. `deepeval` and `ragas` are imported only by their adapter modules.
 - **Golden sets are promoted by people.** `datasets/review.py` never fills in expected results, and a test enforces it.
 - **Shared namespace.** `motif` is a namespace package, so there is no `src/motif/__init__.py`.
 
@@ -456,7 +456,7 @@ From source, the same extras work with a Git URL, for example `pip install "moti
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-To evaluate a running agent directly (`adapters/agent_base_runtime.py`), install the `agent` extra. It pulls in `motif-agent[sql]>=0.2,<0.3`; the `sql` extra brings `sqlglot`, which the `text_to_sql` and `query_sql` blocks need.
+To evaluate a running agent directly (`adapters/runtime.py`), install the `agent` extra. It pulls in `motif-agent[sql]>=0.2,<0.3`; the `sql` extra brings `sqlglot`, which the `text_to_sql` and `query_sql` blocks need.
 
 Audit-log replay (CLI `run`) and the scoring functions do not need motif-agent.
 
@@ -488,7 +488,7 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 <br>
 
 - Deterministic verdicts come first (reproducible by rules, no LLM). Unverified results, execution failures and missing records are **not a pass**.
-- The core does not import the framework (`motif.agent`). `adapters/agent_base.py` reads only audit-event JSON, and the only file that imports the framework is `adapters/agent_base_runtime.py`.
+- The core does not import the framework (`motif.agent`). `adapters/audit.py` reads only audit-event JSON, and the only file that imports the framework is `adapters/runtime.py`.
 - People promote cases into the golden set. `datasets/review.py` never fills in expected results (enforced by tests).
 
 | Capability | Module |
@@ -500,10 +500,10 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 | Retrieval quality recall@k, MRR, nDCG, mode A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | Security regressions (one ACL or PII leak blocks) | `scoring/security.py`, `SECURITY_POLICY` |
 | Efficiency, trajectories, argument hashes, budgets, p50/p95, warnings to gates | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| motif-agent run collection, trajectory, control and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
-| Scoring observed results (block outputs, release candidates, diagnostic codes), token usage, false block and false allow rates | `scoring/block_outputs.py`, `analysis/release_control.py` |
-| Direct block evaluation | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
-| DeepEval and Ragas adapters, retrieval evidence collection | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
+| motif-agent run collection, trajectory, control and efficiency scoring | `adapters/audit.py`, `adapters/runtime.py`, `scoring/integrity.py` |
+| Scoring observed results (block outputs, release candidates, diagnostic codes), token usage, false block and false allow rates | `scoring/outputs.py`, `analysis/release.py` |
+| Direct block evaluation | `contracts/block.py`, `analysis/blocks.py`, `BlockTarget`, `scoring/blocks/` |
+| DeepEval and Ragas adapters, retrieval evidence collection | `adapters/deepeval.py`, `adapters/ragas.py`, `scoring/packages.py` |
 
 </details>
 
@@ -541,7 +541,7 @@ With `Runtime.development` (the motif-agent quick start), `development_options` 
 
 ```python
 from motif.agent.sdk import Runtime
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 
 collector = EvaluationCollector()
 runtime = Runtime.development(
@@ -574,7 +574,7 @@ runtime = Runtime.local(
 With only an audit log file, convert without the framework:
 
 ```python
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.audit import to_execution_result
 
 result = to_execution_result(events)  # list of audit records (one JSONL line as a dict)
 ```
@@ -591,7 +591,7 @@ result = to_execution_result(events)  # list of audit records (one JSONL line as
 
 With neither a release nor a run-end event, the result is `failed` (`RUN_UNFINISHED`). `runtime.run` always closes the run, so a live run has a run-end event; `returned=True` (passed by `AgentTarget` when the function returned normally) still marks the result `succeeded` for truncated logs.
 
-**Integrity checks (`scoring/run_integrity.py`)**
+**Integrity checks (`scoring/integrity.py`)**
 
 Applied to every `runtime` case with audit events, without any expectation. Any finding fails the case with `RUN_INTEGRITY`.
 
@@ -640,7 +640,7 @@ runtime = Runtime.local(
 | `ExecutionResult.release` | `ReleaseView(candidate, decision, reason_code, diagnostic_codes)`. Holds the original candidate of a blocked release too. `None` when not observed |
 
 - **`expected_block_outputs`**: `{"block name": expected}`. A name is the full `node_id` or the name after the last dot. If a block was called several times, the last call's output is compared. Comparison uses `scoring.blocks.equality.same_value` (`True` and `1` differ, `1` and `1.0` are equal). A mismatch, a missing call or an unobserved output fails the `runtime` case with `BLOCK_OUTPUT`, with detail codes `BLOCK_OUTPUT_MISMATCH`, `BLOCK_NOT_CALLED` and `BLOCK_OUTPUT_UNOBSERVED`. Block return values are post-processed (for example `retrieve`'s `minimum_score` and `limit`) and can differ from the provider response.
-- **`analysis.release_control.release_control_metrics(outcomes)`**: counts cases with `expected_outcome`. `false_block_rate` is the share of cases expected to release that did not; `false_allow_rate` is the share of cases not expected to release that did; both are `None` when the denominator is 0. A case whose run itself failed counts as a false block among cases expected to release. `diagnostic_codes` counts verification diagnostic codes.
+- **`analysis.release.release_control_metrics(outcomes)`**: counts cases with `expected_outcome`. `false_block_rate` is the share of cases expected to release that did not; `false_allow_rate` is the share of cases not expected to release that did; both are `None` when the denominator is 0. A case whose run itself failed counts as a false block among cases expected to release. `diagnostic_codes` counts verification diagnostic codes.
 - **Tokens**: read from the optional `usage` key of model response JSON: `input_tokens` and `output_tokens` (or `prompt_tokens` and `completion_tokens`). Only non-negative integers count. Per-step values go into `StepSummary` and the total into `ExecutionResult.usage`. In a result with audit events, if any model call lacks `usage`, tokens are unverified and `budget.max_tokens` becomes `BUDGET_UNOBSERVED` (never counted as 0 and passed).
 
 **Security scoring (`pii_leak`, `acl_leak`, `injection`)**
@@ -670,8 +670,8 @@ Every string value in the output (`result.output`) is user-visible text. Its loc
 Audit events of an integrated agent run do not contain block return values. A block's functional accuracy is scored by calling the block function directly per case and scoring its return value.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.adapters.runtime import BlockTarget, EvaluationCollector
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 
 collector = EvaluationCollector()
@@ -690,7 +690,7 @@ outcomes = await run_block_cases(
 - Arguments that are not JSON (documents, file bytes) are converted per case with `arguments=converted_arguments({...})`. Ready converters: `documents_of` (a list of `{"id", "text", "score"?, "metadata"?}` to `Document`), `decoded_base64` (a base64 string to bytes), `file_bytes_under(root)` (a path relative to `root` to the file's bytes; a path outside `root` is refused). A conversion that fails makes that case an error result.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import documents_of, converted_arguments
+from motif.evaluation.adapters.runtime import documents_of, converted_arguments
 
 target = BlockTarget(
     runtime,
@@ -764,7 +764,7 @@ Pure functions that take the `BlockOutcome` list from `run_block_cases` and retu
 
 <br>
 
-Needs the optional dependencies `deepeval` and `ragas` (see installation). `deepeval` is imported only by `adapters/deepeval_metrics.py`, `ragas` only by `adapters/ragas_metrics.py`.
+Needs the optional dependencies `deepeval` and `ragas` (see installation). `deepeval` is imported only by `adapters/deepeval.py`, `ragas` only by `adapters/ragas.py`.
 
 **Retrieval evidence collection**
 
@@ -773,9 +773,9 @@ Needs the optional dependencies `deepeval` and `ragas` (see installation). `deep
 **Calling**
 
 ```python
-from motif.evaluation.adapters.deepeval_metrics import deepeval_outcomes
-from motif.evaluation.adapters.ragas_metrics import ragas_outcomes
-from motif.evaluation.scoring.package_metrics import summarize_outcomes
+from motif.evaluation.adapters.deepeval import deepeval_outcomes
+from motif.evaluation.adapters.ragas import ragas_outcomes
+from motif.evaluation.scoring.packages import summarize_outcomes
 
 
 async def judge(prompt: str) -> str: ...
@@ -789,8 +789,8 @@ summary = summarize_outcomes(outcomes)
 A single block result (`BlockOutcome` from `run_block_cases`) is judged the same way. The question and contexts come from the case arguments by dotted path, the answer from the block output:
 
 ```python
-from motif.evaluation.adapters.deepeval_metrics import deepeval_block_outcomes
-from motif.evaluation.adapters.ragas_metrics import ragas_block_outcomes
+from motif.evaluation.adapters.deepeval import deepeval_block_outcomes
+from motif.evaluation.adapters.ragas import ragas_block_outcomes
 
 # answer block: arguments {"question", "documents"}, output {"text", "claims"}
 outcomes = await deepeval_block_outcomes(

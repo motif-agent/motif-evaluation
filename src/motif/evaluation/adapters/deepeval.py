@@ -20,7 +20,7 @@ from pydantic import BaseModel  # noqa: E402
 from motif.evaluation.contracts.block import BlockOutcome  # noqa: E402
 from motif.evaluation.contracts.case import EvaluationCase  # noqa: E402
 from motif.evaluation.contracts.result import ExecutionResult  # noqa: E402
-from motif.evaluation.scoring.package_metrics import (  # noqa: E402
+from motif.evaluation.scoring.packages import (  # noqa: E402
     Judge,
     JudgeCalls,
     JudgeUnavailable,
@@ -35,7 +35,7 @@ from motif.evaluation.scoring.package_metrics import (  # noqa: E402
 PACKAGE = "deepeval"
 JUDGE_MODEL_NAME = "motif-evaluation-judge"
 LLM_ONLY_MODE: Final = "llm"
-MODULE = "adapters/deepeval_metrics.py"
+MODULE = "adapters/deepeval.py"
 
 
 class InjectedJudge(DeepEvalBaseLLM):

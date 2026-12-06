@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from motif.evaluation.analysis.block_runner import ratio
+from motif.evaluation.analysis.blocks import ratio
 
 Metrics = dict[str, float | int | None]
 

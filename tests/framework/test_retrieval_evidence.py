@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
-from collected_runs import (
+from runs import (
     ANSWER_TEXT,
     CHECKED_BY_VERIFIER,
     DELIVERY_TEXT,

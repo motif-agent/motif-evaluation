@@ -24,7 +24,7 @@ SCORE_MISSING = "SCORE_MISSING"
 SCORE_INVALID = "SCORE_INVALID"
 AGENT_CALL_TYPES = ("tool", "llm")
 DETAIL_LIMIT = 300
-MODULE = "scoring/package_metrics.py"
+MODULE = "scoring/packages.py"
 
 
 @dataclass(frozen=True)

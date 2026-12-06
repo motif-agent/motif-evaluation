@@ -20,7 +20,7 @@ from motif.agent.sdk import (
 )
 from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.analysis.aggregate import summarize
 from motif.evaluation.analysis.runner import run_cases
 from motif.evaluation.contracts.case import EvaluationCase

@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from motif.evaluation.analysis.block_runner import ratio
+from motif.evaluation.analysis.blocks import ratio
 from motif.evaluation.contracts.block import BlockOutcome
 from motif.evaluation.scoring.blocks.equality import same_value
 

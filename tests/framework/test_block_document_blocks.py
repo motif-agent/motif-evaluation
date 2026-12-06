@@ -7,21 +7,21 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
-from block_support import target_for
 from motif.agent.blocks.answer import answer
 from motif.agent.blocks.parse_document import parse_document
 from motif.agent.blocks.parse_document.provider import ParseRequest, ParserProvider
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.rerank import rerank
 from motif.agent.blocks.rerank.provider import RerankProvider, RerankRequest
+from support import target_for
 
-from motif.evaluation.adapters.agent_base_runtime import (
+from motif.evaluation.adapters.runtime import (
     converted_arguments,
     decoded_base64,
     documents_of,
     file_bytes_under,
 )
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 from motif.evaluation.scoring.blocks.answer import answer_metrics
 from motif.evaluation.scoring.blocks.pages import parse_document_metrics

@@ -24,7 +24,7 @@ from motif.agent.sdk import (
     agent,
 )
 
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
 

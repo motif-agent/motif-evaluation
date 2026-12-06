@@ -5,7 +5,7 @@ import pytest
 from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.scoring.blocks.answer import answer_metrics
 from motif.evaluation.scoring.blocks.pages import edit_distance, parse_document_metrics
-from motif.evaluation.scoring.package_metrics import block_metric_inputs
+from motif.evaluation.scoring.packages import block_metric_inputs
 
 
 def outcome(

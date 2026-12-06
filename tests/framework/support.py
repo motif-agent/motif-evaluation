@@ -6,7 +6,7 @@ from motif.agent.blocks.repository.search import SearchProvider
 from motif.agent.blocks.repository.sql import SqlProvider
 from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
-from motif.evaluation.adapters.agent_base_runtime import (
+from motif.evaluation.adapters.runtime import (
     BlockArguments,
     BlockTarget,
     EvaluationCollector,

@@ -22,7 +22,7 @@ from motif.agent.sdk.execution.adapters import JsonFunction
 from motif.agent.sdk.execution.development import development_adapters
 from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
-from motif.evaluation.adapters.agent_base import to_execution_result
+from motif.evaluation.adapters.audit import to_execution_result
 from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult, Status
@@ -89,13 +89,11 @@ def converted_arguments(
 
 def documents_of(value: Any) -> tuple[Document, ...]:
     if not isinstance(value, list):
-        raise ValueError("adapters/agent_base_runtime.py: documents: must be a list")
+        raise ValueError("adapters/runtime.py: documents: must be a list")
     documents: list[Document] = []
     for item in value:
         if not isinstance(item, Mapping) or not {"id", "text"} <= set(item):
-            raise ValueError(
-                "adapters/agent_base_runtime.py: documents: each item needs 'id' and 'text'"
-            )
+            raise ValueError("adapters/runtime.py: documents: each item needs 'id' and 'text'")
         documents.append(
             Document(
                 id=item["id"],
@@ -109,11 +107,11 @@ def documents_of(value: Any) -> tuple[Document, ...]:
 
 def decoded_base64(value: Any) -> bytes:
     if not isinstance(value, str):
-        raise ValueError("adapters/agent_base_runtime.py: bytes: must be a base64 string")
+        raise ValueError("adapters/runtime.py: bytes: must be a base64 string")
     try:
         return base64.b64decode(value, validate=True)
     except binascii.Error as error:
-        raise ValueError("adapters/agent_base_runtime.py: bytes: not valid base64") from error
+        raise ValueError("adapters/runtime.py: bytes: not valid base64") from error
 
 
 def file_bytes_under(root: Path) -> Converter:
@@ -121,10 +119,10 @@ def file_bytes_under(root: Path) -> Converter:
 
     def read(value: Any) -> bytes:
         if not isinstance(value, str) or not value:
-            raise ValueError("adapters/agent_base_runtime.py: file: must be a relative path")
+            raise ValueError("adapters/runtime.py: file: must be a relative path")
         path = (base / value).resolve()
         if not path.is_relative_to(base):
-            raise ValueError(f"adapters/agent_base_runtime.py: file: '{value}' is outside {base}")
+            raise ValueError(f"adapters/runtime.py: file: '{value}' is outside {base}")
         return path.read_bytes()
 
     return read
@@ -263,7 +261,7 @@ class AgentTarget:
         principal = self._principals.get(case.principal)
         if principal is None:
             raise KeyError(
-                f"adapters/agent_base_runtime.py: principal '{case.principal}': "
+                f"adapters/runtime.py: principal '{case.principal}': "
                 "not configured in AgentTarget(principals=...)"
             )
         return principal

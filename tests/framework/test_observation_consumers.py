@@ -25,8 +25,8 @@ from motif.agent.sdk import (
     agent,
 )
 
-from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
-from motif.evaluation.analysis.release_control import release_control_metrics
+from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
+from motif.evaluation.analysis.release import release_control_metrics
 from motif.evaluation.contracts.case import Budget, EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
 from motif.evaluation.contracts.run import CaseOutcome

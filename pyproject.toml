@@ -19,7 +19,7 @@ classifiers = [
 Repository = "https://github.com/motif-agent/motif-evaluation"
 
 [project.optional-dependencies]
-# 프레임워크(motif.agent) import 는 motif/evaluation/adapters/agent_base_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
+# 프레임워크(motif.agent) import 는 motif/evaluation/adapters/runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
 agent = ["motif-agent[sql]>=0.2,<0.3"]
 deepeval = ["deepeval>=4"]
 ragas = ["ragas>=0.4", "rapidfuzz>=3"]
@@ -61,7 +61,7 @@ module = ["deepeval", "deepeval.*", "ragas", "ragas.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["motif.evaluation.adapters.deepeval_metrics", "motif.evaluation.adapters.ragas_metrics"]
+module = ["motif.evaluation.adapters.deepeval", "motif.evaluation.adapters.ragas"]
 disallow_subclassing_any = false
 disallow_untyped_calls = false
 

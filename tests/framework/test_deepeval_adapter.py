@@ -8,26 +8,26 @@ import pytest
 pytest.importorskip("motif.agent")
 pytest.importorskip("deepeval")
 
-from block_support import target_for
-from collected_runs import (
+from motif.agent.blocks.answer import answer
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from runs import (
     ANSWER_TEXT,
     CHECKED_BY_VERIFIER,
     SEARCH_ROUTE,
     collected_faq_run,
     faq_case,
 )
-from motif.agent.blocks.answer import answer
-from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from support import target_for
 
-from motif.evaluation.adapters.agent_base_runtime import converted_arguments, documents_of
-from motif.evaluation.adapters.deepeval_metrics import (
+from motif.evaluation.adapters.deepeval import (
     DEEPEVAL_METRICS,
     deepeval_block_outcomes,
     deepeval_outcomes,
 )
-from motif.evaluation.analysis.block_runner import run_block_cases
+from motif.evaluation.adapters.runtime import converted_arguments, documents_of
+from motif.evaluation.analysis.blocks import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
-from motif.evaluation.scoring.package_metrics import (
+from motif.evaluation.scoring.packages import (
     BELOW_THRESHOLD,
     INPUT_MISSING,
     JUDGE_FAILED,

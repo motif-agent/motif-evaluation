@@ -15,7 +15,7 @@ from ragas.metrics.collections import Faithfulness  # noqa: E402
 from motif.evaluation.contracts.block import BlockOutcome  # noqa: E402
 from motif.evaluation.contracts.case import EvaluationCase  # noqa: E402
 from motif.evaluation.contracts.result import ExecutionResult  # noqa: E402
-from motif.evaluation.scoring.package_metrics import (  # noqa: E402
+from motif.evaluation.scoring.packages import (  # noqa: E402
     Judge,
     JudgeCalls,
     JudgeUnavailable,
@@ -28,7 +28,7 @@ from motif.evaluation.scoring.package_metrics import (  # noqa: E402
 )
 
 PACKAGE = "ragas"
-MODULE = "adapters/ragas_metrics.py"
+MODULE = "adapters/ragas.py"
 PRECISION_EPSILON_DIGITS = 9
 
 

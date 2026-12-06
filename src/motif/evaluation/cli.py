@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from motif.evaluation.adapters.agent_base import AuditReplayTarget, group_by_run
+from motif.evaluation.adapters.audit import AuditReplayTarget, group_by_run
 from motif.evaluation.analysis.aggregate import summarize
 from motif.evaluation.analysis.compare import ComparisonRefused, compare_runs
 from motif.evaluation.analysis.runner import run_cases

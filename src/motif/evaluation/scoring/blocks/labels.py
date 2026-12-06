@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from motif.evaluation.analysis.block_runner import ratio
+from motif.evaluation.analysis.blocks import ratio
 from motif.evaluation.contracts.block import BlockOutcome
 from motif.evaluation.scoring.blocks.counts import Metrics, f1_of, mean_of, prf
 
