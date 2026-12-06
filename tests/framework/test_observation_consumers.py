@@ -3,14 +3,14 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.classify import Label, classify
-from agent.blocks.generate import generate
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.repository.search import SearchProvider, SearchRequest
-from agent.blocks.retrieve import retrieve
-from agent.sdk import (
+from motif.agent.blocks.classify import Label, classify
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.repository.search import SearchProvider, SearchRequest
+from motif.agent.blocks.retrieve import retrieve
+from motif.agent.sdk import (
     AssuranceRegistry,
     Context,
     Diagnostic,

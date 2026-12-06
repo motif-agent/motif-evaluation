@@ -1516,6 +1516,23 @@ wheels = [
 ]
 
 [[package]]
+name = "motif-agent"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "motif-viewer" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/89/ff/c18b17500f441128b9a27b3e826d53914afc1777f74813019c2ab3c5d38f/motif_agent-0.2.0.tar.gz", hash = "sha256:2fb3869d8b65561a6ec9238195ce6315dfd13e922889b607ed46f54b00b12125", size = 613373, upload-time = "2026-12-03T10:59:01.796Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/37/e9ed493920b75bad90a16ee2668dd063f62334121a07bb126cecc4550890/motif_agent-0.2.0-py3-none-any.whl", hash = "sha256:20c3da8693e338458af4ed64de4e2892f12029cb772ca17712f2652b5733032e", size = 391062, upload-time = "2026-12-03T10:59:00.544Z" },
+]
+
+[package.optional-dependencies]
+sql = [
+    { name = "sqlglot" },
+]
+
+[[package]]
 name = "motif-evaluation"
 version = "0.1.0"
 source = { editable = "." }
@@ -1525,6 +1542,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+agent = [
+    { name = "motif-agent", extra = ["sql"] },
+]
 deepeval = [
     { name = "deepeval" },
 ]
@@ -1535,6 +1555,7 @@ ragas = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "motif-agent", extra = ["sql"] },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1545,20 +1566,31 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "deepeval", marker = "extra == 'deepeval'", specifier = ">=4" },
+    { name = "motif-agent", extras = ["sql"], marker = "extra == 'agent'", specifier = ">=0.2,<0.3" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ragas", marker = "extra == 'ragas'", specifier = ">=0.4" },
     { name = "rapidfuzz", marker = "extra == 'ragas'", specifier = ">=3" },
 ]
-provides-extras = ["deepeval", "ragas"]
+provides-extras = ["agent", "deepeval", "ragas"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "motif-agent", extras = ["sql"], specifier = ">=0.2,<0.3" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.6" },
     { name = "types-pyyaml" },
+]
+
+[[package]]
+name = "motif-viewer"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/e4/52cd69676318444bb384a5fe77d18150799d670dfe7fe9d3ef0c9e464922/motif_viewer-0.2.0.tar.gz", hash = "sha256:028a692a9b87d98d81ebd5e0733d062e123e62188e24f7efd8d6f8ce4ecfc90a", size = 57301, upload-time = "2026-11-30T13:14:53.513Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/38/818f94584f368cf4078d0b7cb1d5c78969036e3d6981d87b050d26a14908/motif_viewer-0.2.0-py3-none-any.whl", hash = "sha256:a5ec307237e2f3c1f9c0db7ff8fd1ea801733b3f8e15b937454db0b32ee2c3b9", size = 48735, upload-time = "2026-11-30T13:14:52.259Z" },
 ]
 
 [[package]]
@@ -3333,6 +3365,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/16/9e/b86c9b7e02bb3142d6bf464262b3cf617522561515cebae298be35bd6f97/sqlalchemy-2.1.9-cp315-cp315t-win_amd64.whl", hash = "sha256:65b8257c62c6151f8c5f03680fe6e470153a94c92196e9e5d00be3f1510edae3", size = 2521333, upload-time = "2026-11-16T21:19:57.177Z" },
     { url = "https://files.pythonhosted.org/packages/8f/13/a7dd1788974530f5e402656d310e32b97606b684d82dbc57c885c97f518b/sqlalchemy-2.1.9-cp315-cp315t-win_arm64.whl", hash = "sha256:c7d8e10c1f9b82c21be141a21f3fb94469eec820d946c14544e0734de42e7614", size = 2443055, upload-time = "2026-11-16T21:53:43.918Z" },
     { url = "https://files.pythonhosted.org/packages/7a/ee/9926603a1f7e88b41bc0d1e068e889fc84981553fb4e6037426d6b174da3/sqlalchemy-2.1.9-py3-none-any.whl", hash = "sha256:449fed5c2caa3b278cc57499d09db001fb3f28dc7f18affc48142aee4dcc0cdf", size = 2071860, upload-time = "2026-11-16T21:16:28.413Z" },
+]
+
+[[package]]
+name = "sqlglot"
+version = "30.38.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/3b/ea921fa41c82a717beef9f16be9f0760338965f22ddb4ec755805b8806ce/sqlglot-30.38.0.tar.gz", hash = "sha256:ceb92eb0718d698417327b3b00c5490f20ba5e3f2915a1835f55d1d4d35fcf30", size = 6344915, upload-time = "2026-12-04T14:48:49.115Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/48/86d2ae4d5a581ab9f01c2b9bcfe5e53dcd40392c2bb165e51d0401119d29/sqlglot-30.38.0-py3-none-any.whl", hash = "sha256:14821a4d618c2882fee96dd10cf96ec04b6a6acc34eba01ed83292a06b47feb1", size = 871983, upload-time = "2026-12-04T14:48:47.063Z" },
 ]
 
 [[package]]

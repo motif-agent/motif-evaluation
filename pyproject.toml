@@ -19,7 +19,8 @@ classifiers = [
 Repository = "https://github.com/motif-agent/motif-evaluation"
 
 [project.optional-dependencies]
-# 프레임워크(agent) import 는 motif/evaluation/adapters/agent_base_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
+# 프레임워크(motif.agent) import 는 motif/evaluation/adapters/agent_base_runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
+agent = ["motif-agent[sql]>=0.2,<0.3"]
 deepeval = ["deepeval>=4"]
 ragas = ["ragas>=0.4", "rapidfuzz>=3"]
 
@@ -38,7 +39,7 @@ packages = ["src/motif"]
 include = ["src/motif", "README.md", "LICENSE", "pyproject.toml"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "types-pyyaml"]
+dev = ["motif-agent[sql]>=0.2,<0.3", "pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "types-pyyaml"]
 
 [tool.ruff]
 line-length = 100
@@ -54,10 +55,6 @@ files = ["src"]
 mypy_path = "src"
 namespace_packages = true
 explicit_package_bases = true
-
-[[tool.mypy.overrides]]
-module = ["agent", "agent.*"]
-ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["deepeval", "deepeval.*", "ragas", "ragas.*"]

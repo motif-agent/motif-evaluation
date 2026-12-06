@@ -3,13 +3,13 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.classify import Choice, Classification
-from agent.blocks.guardrail import guardrail, length_check, model_check, pattern_check
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.route import route
 from block_support import target_for
+from motif.agent.blocks.classify import Choice, Classification
+from motif.agent.blocks.guardrail import guardrail, length_check, model_check, pattern_check
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.route import route
 
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase

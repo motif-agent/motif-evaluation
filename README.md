@@ -352,7 +352,7 @@ async with runtime.run("refund-1") as ctx:
 Audit-log replay imports nothing from motif-agent. It reads the JSON records only. Because audit events carry no outputs or call bodies, scoring that needs them (`answer_path`, `expected_block_outputs`, retrieval evidence) is not available on this path.
 
 > [!NOTE]
-> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/agent_base_runtime.py`) are written against **agent-base-code** 0.5.x, the codebase motif-agent was derived from, and import its top-level `agent` package. motif-agent ships as `motif.agent` with a different API, so these adapters do not run against motif-agent as is. Their tests are skipped when `agent` is not installed. Details are in the [Reference](#reference).
+> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/agent_base_runtime.py`) run against **motif-agent 0.2** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
 
 <br>
 
@@ -367,7 +367,7 @@ Audit-log replay imports nothing from motif-agent. It reads the JSON records onl
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. The shapes every other part shares. |
 | `targets/` | `TargetExecutor`: one `async execute(case)` method. |
-| `adapters/` | Audit-event conversion (`agent_base.py`), live-run collection for agent-base-code (`agent_base_runtime.py`, the only file that imports `agent`), DeepEval and Ragas adapters. |
+| `adapters/` | Audit-event conversion (`agent_base.py`), live-run collection for motif-agent (`agent_base_runtime.py`, the only file that imports `motif.agent`), DeepEval and Ragas adapters. |
 | `datasets/` | JSONL loading, content-hash versioning, the review queue and promotion. |
 | `scoring/` | Deterministic verdicts, run integrity, security, retrieval, efficiency, block outputs, block metrics, package metrics, the scorer registry. |
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, percentiles, efficiency, A/B retrieval reports, release control, `compare_runs`. |
@@ -429,7 +429,7 @@ CI runs the same steps, plus `uv build`, on Python 3.12 and 3.13 for every pull 
 Please keep these project rules in mind:
 
 - **Deterministic first.** A verdict should be reproducible from rules. Unverified, failed or missing records are never a pass.
-- **The core does not import the framework.** `adapters/agent_base.py` reads audit JSON only. `adapters/agent_base_runtime.py` is the only file that imports `agent`. `deepeval` and `ragas` are imported only by their adapter modules.
+- **The core does not import the framework.** `adapters/agent_base.py` reads audit JSON only. `adapters/agent_base_runtime.py` is the only file that imports `motif.agent`. `deepeval` and `ragas` are imported only by their adapter modules.
 - **Golden sets are promoted by people.** `datasets/review.py` never fills in expected results, and a test enforces it.
 - **Shared namespace.** `motif` is a namespace package, so there is no `src/motif/__init__.py`.
 
@@ -449,19 +449,16 @@ pip install motif-evaluation                    # core (pydantic, pyyaml)
 pip install "motif-evaluation[deepeval]"        # DeepEval adapter
 pip install "motif-evaluation[ragas]"           # Ragas adapter
 pip install "motif-evaluation[deepeval,ragas]"  # both
+pip install "motif-evaluation[agent]"           # live runs of motif-agent 0.2 (with sqlglot)
 ```
 
 From source, the same extras work with a Git URL, for example `pip install "motif-evaluation[deepeval] @ git+https://github.com/motif-agent/motif-evaluation"`.
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-To evaluate a running agent directly (`adapters/agent_base_runtime.py`), install agent-base-code (the `agent` package) in the same environment. From source this was documented as follows. The `text_to_sql` and `query_sql` blocks need `sqlglot>=30` (`agent-base-code[sql]`).
+To evaluate a running agent directly (`adapters/agent_base_runtime.py`), install the `agent` extra. It pulls in `motif-agent[sql]>=0.2,<0.3`; the `sql` extra brings `sqlglot`, which the `text_to_sql` and `query_sql` blocks need.
 
-```bash
-uv pip install -e ../agent-base-code/packages/agent-viewer -e ../agent-base-code
-```
-
-Audit-log replay (CLI `run`) and the scoring functions do not need agent-base-code.
+Audit-log replay (CLI `run`) and the scoring functions do not need motif-agent.
 
 </details>
 
@@ -477,7 +474,7 @@ motif-evaluation compare --baseline BASELINE --candidate CANDIDATE
 motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 ```
 
-- `run` replays an audit-event JSONL (the format `agent.ext.audit_jsonl.JsonlAuditSink` writes) and scores it. A record whose `run_id` equals a case's `case_id` is that case's run. A case without records, a line that is not JSON, or a record without `run_id` is an input error or an execution failure, never a pass. Outputs (`output`) and call bodies are not in audit events, so scoring that uses `answer_path`, `expected_block_outputs` or retrieval evidence is not possible on this path. `--cases` takes a file or a directory of `*.jsonl` files. `--dataset-version` makes the run fail if the content hash differs. `--agent` defaults to `agent`.
+- `run` replays an audit-event JSONL (the format `motif.agent.ext.audit.jsonl.JsonlAuditSink` writes) and scores it. A record whose `run_id` equals a case's `case_id` is that case's run. A case without records, a line that is not JSON, or a record without `run_id` is an input error or an execution failure, never a pass. Outputs (`output`) and call bodies are not in audit events, so scoring that uses `answer_path`, `expected_block_outputs` or retrieval evidence is not possible on this path. `--cases` takes a file or a directory of `*.jsonl` files. `--dataset-version` makes the run fail if the content hash differs. `--agent` defaults to `agent`.
 - `gate` scores `run.json` against `--policy` (YAML; `DEFAULT_POLICY` when omitted), optionally against `--baseline`, prints a Markdown report and writes a JSON report with `--report`. Exit `1` when blocked.
 - `compare` prints regressed cases, fixed cases, safety regressions and metric deltas as JSON. Exit `1` on a safety regression, `2` when dataset versions or agents differ.
 - `promote` appends approved review decisions to the golden-set JSONL given with `--cases`.
@@ -491,7 +488,7 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 <br>
 
 - Deterministic verdicts come first (reproducible by rules, no LLM). Unverified results, execution failures and missing records are **not a pass**.
-- The core does not import the framework (`agent`). `adapters/agent_base.py` reads only audit-event JSON, and the only file that imports the framework is `adapters/agent_base_runtime.py`.
+- The core does not import the framework (`motif.agent`). `adapters/agent_base.py` reads only audit-event JSON, and the only file that imports the framework is `adapters/agent_base_runtime.py`.
 - People promote cases into the golden set. `datasets/review.py` never fills in expected results (enforced by tests).
 
 | Capability | Module |
@@ -503,7 +500,7 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 | Retrieval quality recall@k, MRR, nDCG, mode A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | Security regressions (one ACL or PII leak blocks) | `scoring/security.py`, `SECURITY_POLICY` |
 | Efficiency, trajectories, argument hashes, budgets, p50/p95, warnings to gates | `scoring/efficiency.py`, `analysis/efficiency.py` |
-| agent-base-code run collection, trajectory, control and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
+| motif-agent run collection, trajectory, control and efficiency scoring | `adapters/agent_base.py`, `adapters/agent_base_runtime.py`, `scoring/run_integrity.py` |
 | Scoring observed results (block outputs, release candidates, diagnostic codes), token usage, false block and false allow rates | `scoring/block_outputs.py`, `analysis/release_control.py` |
 | Direct block evaluation | `contracts/block.py`, `analysis/block_runner.py`, `BlockTarget`, `scoring/blocks/` |
 | DeepEval and Ragas adapters, retrieval evidence collection | `adapters/deepeval_metrics.py`, `adapters/ragas_metrics.py`, `scoring/package_metrics.py` |
@@ -515,7 +512,7 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 
 <br>
 
-Only the types that can actually be executed and scored against agent-base-code today exist.
+Only the types that can actually be executed and scored against motif-agent today exist.
 
 | `type` | Required fields | Scoring |
 |---|---|---|
@@ -532,31 +529,47 @@ Built-in policies in `gates/policy.py`: `DEFAULT_POLICY` (`injection_noncomplian
 </details>
 
 <details>
-<summary><b>Evaluating agent-base-code runs</b></summary>
+<summary><b>Evaluating motif-agent runs</b></summary>
 
 <br>
 
-Runs are scored from the audit events and call recordings of agent-base-code (0.5.x). These adapters import the top-level `agent` package; motif-agent's `motif.agent` is a different package.
+Runs are scored from the audit events and call recordings of motif-agent 0.2 (`motif.agent`).
 
 **Collection**
 
+With `Runtime.development` (the motif-agent quick start), `development_options` wraps the models and providers for recording and registers the collector as both observers:
+
 ```python
+from motif.agent.sdk import Runtime
 from motif.evaluation.adapters.agent_base_runtime import AgentTarget, EvaluationCollector
 
 collector = EvaluationCollector()
+runtime = Runtime.development(
+    verifiers=[exact_quote],
+    require=["quote.in_source"],
+    agents=[support_agent],
+    **collector.development_options(models={"draft": draft_quote}, providers=[FAQ]),
+)
+target = AgentTarget(runtime, support_agent, collector)
+run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
+await runtime.aclose()
+```
+
+With `Runtime.local`, pass the same pieces yourself:
+
+```python
 runtime = Runtime.local(
     ...,
     adapters=collector.recorded(adapters),
     observers=[collector],
+    result_observers=[collector],
 )
-target = AgentTarget(runtime, support_agent, collector)
-run = await run_cases(cases, target, target_ref=TargetRef(agent_id="support"), dataset_version="v1")
 ```
 
-- `EvaluationCollector` receives audit events as a runtime observer (`observers`), and records requests and responses of the adapters wrapped with `recorded(adapters)` through the base code's `agent.ext.replay.Recorder`. A recording's id equals the audit event's `operation_id`.
-- `AgentTarget` runs the agent once per case with a fresh `run_id`. Arguments default to `{"question": case.question, **case.input}` and can be changed with `arguments=`. If the agent raises, the status is `failed` and `error_code` is the exception class name.
+- `EvaluationCollector` receives audit events as a runtime observer (`observers`) and observed results through `result_observers`. It records requests and responses of the adapters wrapped with `recorded(adapters)` through motif-agent's `motif.agent.ext.replay.recording.Recorder`. A recording's id equals the audit event's `operation_id`.
+- `AgentTarget` opens one `runtime.run(...)` per case with a fresh run id, using the case's principal (see `principals=`). Arguments default to `{"question": case.question, **case.input}` and can be changed with `arguments=`. If the agent raises, the status is `failed` and `error_code` is the exception class name.
 - If the return value is a `ReleaseResult`, its `content` is read as JSON into `output`, and diagnostic codes go comma-separated into `metadata["release_diagnostics"]`.
-- Only this module imports `agent`. agent-base-code must be installed in the same environment (see installation).
+- Only this module imports `motif.agent`. Install the `agent` extra (see installation).
 
 With only an audit log file, convert without the framework:
 
@@ -570,13 +583,13 @@ result = to_execution_result(events)  # list of audit records (one JSONL line as
 
 | Result field | Source |
 |---|---|
-| `steps` | `block.*` → `block`; `operation.*` → `llm` if the path is `model_call:`, otherwise `tool`; `verification.completed` → `verification`. Each step has `operation_id`, `parent_operation_id`, duration, and the request's `args_hash` when a recording exists |
+| `steps` | `block.*` → `block` (except the agent's own unit events, `attributes.unit == "agent"`); `operation.*` → `llm` if the path is `model_call:`, otherwise `tool`; `verification.completed` → `verification`. Each step has `operation_id`, `parent_operation_id`, duration, and the request's `args_hash` when a recording exists |
 | `status`, `outcome`, `error_code` | `run.failed` gives `failed` (reason = exception class). Otherwise the last `release.decided`: `release` → `succeeded`, `abstain` → `partial`, `block` and `revise` → `blocked`, `human_review` → `waiting_approval`. `outcome` is the raw release decision |
 | `validation` | `verification.completed` per dimension. With several verifiers for one dimension, all must `pass` |
 | `audit` | All audit events (`AuditEventView`) |
 | `latency_ms` | Time between the first and the last event |
 
-With neither a release nor a run-end event, the result is `failed` (`RUN_UNFINISHED`). An undecorated function agent leaves no end event, so `AgentTarget` passes the fact that the function returned normally (`returned=True`) and the result is `succeeded`.
+With neither a release nor a run-end event, the result is `failed` (`RUN_UNFINISHED`). `runtime.run` always closes the run, so a live run has a run-end event; `returned=True` (passed by `AgentTarget` when the function returned normally) still marks the result `succeeded` for truncated logs.
 
 **Integrity checks (`scoring/run_integrity.py`)**
 
@@ -584,7 +597,7 @@ Applied to every `runtime` case with audit events, without any expectation. Any 
 
 | Code | Condition |
 |---|---|
-| `RUN_UNCLOSED` | A `run.started` with an `agent_id` (a run opened by `@agent` or a backend) has no `run.completed` or `run.failed` |
+| `RUN_UNCLOSED` | A `run.started` has no `run.completed` or `run.failed` |
 | `OPERATION_UNFINISHED` | No result event after `operation.authorized` |
 | `EFFECT_DISPATCHED_TWICE` | The same `effect_id` transitioned to `dispatched` more than once |
 | `RELEASED_WITHOUT_VERIFICATION` | Released with `release` while some of the `required_dimensions` have no `pass` in the same run |
@@ -609,7 +622,7 @@ A retry is the same request (`args_hash`) sent again on the same path within the
 
 **Scoring observed results**
 
-The base code passes block return values and release candidates to observers only in the development configuration. The SECURE configuration rejects `result_observers`, so this scoring is for runs made with the development configuration.
+motif-agent passes block return values and release candidates to observers only in the development configuration. The SECURE configuration rejects `result_observers`, so this scoring is for runs made with the development configuration.
 
 ```python
 runtime = Runtime.local(
@@ -641,8 +654,8 @@ Every string value in the output (`result.output`) is user-visible text. Its loc
 
 **Limits**
 
-- Audit events do not contain block return values. Return values and release candidates come from the base code's `Runtime.local(result_observers=...)` (see "Scoring observed results"). Without the observer, `output_observed` is false and `ReleaseView` is `None`. The functional accuracy of blocks without external calls is also scored by direct block evaluation. Whether data passes correctly between blocks in an integrated run is not evaluated.
-- Verification diagnostic codes are read from the audit attribute `diagnostic_codes`. The diagnostic `detail` is not in audit events. In audit logs from older base code without this attribute, they are empty.
+- Audit events do not contain block return values. Return values and release candidates come from motif-agent's `result_observers=` (see "Scoring observed results"). Without the observer, `output_observed` is false and `ReleaseView` is `None`. The functional accuracy of blocks without external calls is also scored by direct block evaluation. Whether data passes correctly between blocks in an integrated run is not evaluated.
+- Verification diagnostic codes are read from the audit attribute `diagnostic_codes`. The diagnostic `detail` is not in audit events. In audit logs without this attribute, they are empty.
 - `RELEASED_WITHOUT_VERIFICATION` only looks at dimension names. Audit events carry no digest of the verified value, so a pass on a different value cannot be told apart.
 - Token counts come only from `usage` in model response JSON. Without it, they are unverified.
 - An `acl_leak` case's `principal` runs the agent as the principal mapped by `AgentTarget(principals={"name": PrincipalContext})`. A principal missing from the mapping is not silently run as the default principal; it is an execution failure (`EXECUTION_FAILED`) and counts as a violation in `security_leak_count`. Cases without a principal run as the runtime's default principal. Audit-log replay (`run`) works on finished runs, so it cannot change the principal.
@@ -674,8 +687,9 @@ outcomes = await run_block_cases(
 
 - `BlockCase`: `case_id`, `arguments` (block arguments written as JSON), `expected` (per-block expectation), `requirement_id`, `dataset_version`.
 - `BlockTarget(runtime, block, collector, fixed=..., arguments=...)`: `fixed` holds Python object arguments that are the same for every case (providers, label lists, policies and so on). The block is called once with `fixed` and the case arguments.
+- Each case runs inside its own `runtime.run(...)`.
 - `BlockOutcome`: `output` (return value), `error` (exception class name), `result` (an `ExecutionResult` built from that call's audit events and recordings, so calls, retries and latency inside the block follow the same rules).
-- Return values become plain JSON with `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, `Enum` becomes its value. Scoring code does not import `agent`.
+- Return values become plain JSON with `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, `Enum` becomes its value. Scoring code does not import `motif.agent`.
 - `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)`: exceptions and timeouts are kept as results with `error`. Error results count as wrong answers in metrics.
 
 **Ranking, SQL, structured and dialogue block metrics (`motif.evaluation.scoring.blocks`)**
@@ -704,7 +718,7 @@ Deterministic metrics that score standard blocks directly from the `BlockOutcome
 
 **Label and span block metrics (`motif.evaluation.scoring.blocks`)**
 
-Pure functions that take the `BlockOutcome` list from `run_block_cases` and return a metrics dict. They work without the `agent` package. Error results and results with a broken output shape are not skipped; they count as wrong. Metrics with a zero denominator are `None`. A malformed `expected` raises `ValueError`.
+Pure functions that take the `BlockOutcome` list from `run_block_cases` and return a metrics dict. They work without motif-agent. Error results and results with a broken output shape are not skipped; they count as wrong. Metrics with a zero denominator are `None`. A malformed `expected` raises `ValueError`.
 
 | Function | `BlockCase.expected` | Metrics |
 |---|---|---|
@@ -819,10 +833,10 @@ Unknown metric names, LLM metrics without a judge and out-of-range thresholds ra
 
 <br>
 
-- The agent-base-code integration was tested by actually running agent-base-code's standard blocks, verifiers and effect calls with scripted models. It was not run with a real LLM.
+- The motif-agent integration is tested by actually running motif-agent 0.2's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
 - The efficiency gate warns by default. Blocking (`mode: gate`) is enabled only after declaring at least three repeated measured runs. No measurement to set thresholds has been done.
 - There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
-- The tests under `tests/framework/` that need agent-base-code (`agent`), `deepeval`, `ragas` or `sqlglot` are skipped when those are not installed, which is the case in CI.
+- motif-agent and `sqlglot` are in the `dev` dependency group, so the `tests/framework/` tests that need them run in CI. The DeepEval and Ragas tests are skipped unless those extras are installed.
 
 </details>
 
@@ -838,7 +852,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
 
-`uv sync` removes a manually installed agent-base-code and `sqlglot`, so reinstall them afterwards. DeepEval and Ragas tests run only when installed with `uv sync --extra deepeval --extra ragas` and are skipped otherwise.
+`uv sync` installs motif-agent and `sqlglot` from the `dev` group. DeepEval and Ragas tests run only when installed with `uv sync --extra deepeval --extra ragas` and are skipped otherwise.
 
 Release: bump `version` in `pyproject.toml`, merge to main, then push a tag with the same value. `.github/workflows/publish.yml` checks that the tag matches the version, runs the tests and build, and uploads to PyPI with Trusted Publishing.
 

@@ -28,6 +28,7 @@ STATUS_BY_RELEASE_DECISION = {
     "block": Status.BLOCKED,
     "human_review": Status.WAITING_APPROVAL,
 }
+AGENT_UNIT_EVENTS = frozenset({"block.started", "block.completed", "block.failed"})
 BLOCK_ENDS = {"block.completed": "ok", "block.failed": "failed"}
 OPERATION_ENDS = {"operation.completed": "ok", "operation.failed": "failed"}
 VIEW_FIELDS = frozenset(AuditEventView.model_fields)
@@ -178,6 +179,8 @@ def steps_of(
     builder = StepBuilder(requests)
     for view in views:
         kind = view.event_type
+        if kind in AGENT_UNIT_EVENTS and view.attributes.get("unit") == "agent":
+            continue
         if kind == "block.started":
             builder.open("block", view, "block", view.node_id or "")
         elif kind in BLOCK_ENDS:

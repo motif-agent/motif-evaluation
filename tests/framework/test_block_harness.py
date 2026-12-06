@@ -4,13 +4,13 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.calculate import calculate
-from agent.blocks.classify import Label, classify
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.resolve_date import resolve_date
-from agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
+from motif.agent.blocks.calculate import calculate
+from motif.agent.blocks.classify import Label, classify
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.resolve_date import resolve_date
+from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
 from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
 from motif.evaluation.analysis.block_runner import run_block_cases

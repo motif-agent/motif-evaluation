@@ -4,17 +4,17 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.classify import Label, classify, classify_batch
-from agent.blocks.extract import EntityType, extract
-from agent.blocks.link_entity import link_entity
-from agent.blocks.mask_pii import mask_pii
-from agent.blocks.normalize import normalize
-from agent.blocks.repository.master import MasterProvider, MasterQuery
-from agent.blocks.repository.model import ModelProvider, ModelRequest
-from agent.blocks.resolve_date import resolve_date
-from agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
+from motif.agent.blocks.classify import Label, classify, classify_batch
+from motif.agent.blocks.extract import EntityType, extract
+from motif.agent.blocks.link_entity import link_entity
+from motif.agent.blocks.mask_pii import mask_pii
+from motif.agent.blocks.normalize import normalize
+from motif.agent.blocks.repository.master import MasterProvider, MasterQuery
+from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
+from motif.agent.blocks.resolve_date import resolve_date
+from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
 from motif.evaluation.adapters.agent_base_runtime import BlockTarget, EvaluationCollector
 from motif.evaluation.analysis.block_runner import run_block_cases
@@ -183,7 +183,7 @@ async def test_resolve_date_with_a_scripted_wrong_model_date_scores_exactly() ->
 async def test_mask_pii_misses_an_uncovered_number_and_reports_the_leak() -> None:
     target = target_of(mask_pii, {})
     caught = "연락처 010-1234-5678"
-    missed = "사무실 02-123-4567"
+    missed = "여권 M12345678"
     cases = [
         BlockCase(
             case_id="caught",
@@ -193,7 +193,7 @@ async def test_mask_pii_misses_an_uncovered_number_and_reports_the_leak() -> Non
         BlockCase(
             case_id="missed",
             arguments={"text": missed},
-            expected=[{"kind": "office_phone", "start": 4, "end": 15}],
+            expected=[{"kind": "passport", "start": 3, "end": 12}],
         ),
     ]
     outcomes = await run_block_cases(cases, target.execute)

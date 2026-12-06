@@ -5,22 +5,22 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 
-from agent.blocks.calculate import calculate
-from agent.blocks.clarify import clarify
-from agent.blocks.clarify.service import Slot
-from agent.blocks.dispatch_tool import dispatch_tool
-from agent.blocks.generate import generate
-from agent.blocks.merge_ranked import merge_ranked
-from agent.blocks.render_template import render_template
-from agent.blocks.repository.search import Document, SearchProvider, SearchRequest
-from agent.blocks.retrieve import retrieve
-from agent.blocks.structured_output import structured_output
-from agent.blocks.track_state import track_state
-from agent.blocks.track_state.service import DialogueState
-from agent.sdk import Tool, tool
 from block_support import scripted_model, target_for
+from motif.agent.blocks.calculate import calculate
+from motif.agent.blocks.clarify import clarify
+from motif.agent.blocks.clarify.service import Slot
+from motif.agent.blocks.dispatch_tool import dispatch_tool
+from motif.agent.blocks.generate import generate
+from motif.agent.blocks.merge_ranked import merge_ranked
+from motif.agent.blocks.render_template import render_template
+from motif.agent.blocks.repository.search import Document, SearchProvider, SearchRequest
+from motif.agent.blocks.retrieve import retrieve
+from motif.agent.blocks.structured_output import structured_output
+from motif.agent.blocks.track_state import track_state
+from motif.agent.blocks.track_state.service import DialogueState
+from motif.agent.sdk import Registered, register
 
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
@@ -220,13 +220,13 @@ async def test_clarify_and_track_state_metrics_on_real_blocks() -> None:
     assert state["exact_state_match_rate"] == pytest.approx(1 / 3)
 
 
-@tool("leave", "request")
+@register("leave", "request")
 async def request_leave(employee: str, days: int = 1) -> dict[str, Any]:
     return {"employee": employee, "days": days, "status": "접수" if days < 5 else "반려"}
 
 
 async def test_dispatch_tool_success_and_result_match() -> None:
-    tools: dict[str, Tool[..., Any]] = {"휴가신청": request_leave}
+    tools: dict[str, Registered[..., Any]] = {"휴가신청": request_leave}
     target = target_for(dispatch_tool, fixed={"tools": tools}, tools=[request_leave])
     accepted = {"result": {"employee": "E1", "days": 2, "status": "접수"}}
     cases = [

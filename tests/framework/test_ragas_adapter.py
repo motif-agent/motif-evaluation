@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("agent")
+pytest.importorskip("motif.agent")
 pytest.importorskip("ragas")
 
 from collected_runs import ANSWER_TEXT, CHECKED_BY_VERIFIER, collected_faq_run, faq_case
