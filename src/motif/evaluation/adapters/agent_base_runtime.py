@@ -1,3 +1,5 @@
+import base64
+import binascii
 import dataclasses
 import json
 import uuid
@@ -5,8 +7,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
+from motif.agent.blocks.repository.search import Document
 from motif.agent.core.assurance.release import ReleaseResult
 from motif.agent.core.audit import AuditEvent, audit_record
 from motif.agent.core.mediation.kernel import Adapter, Route
@@ -65,6 +69,65 @@ def plain(value: Any) -> Any:
 
 def case_arguments(case: BlockCase) -> Mapping[str, Any]:
     return case.arguments
+
+
+Converter = Callable[[Any], Any]
+
+
+def converted_arguments(
+    converters: Mapping[str, Converter], base: BlockArguments = case_arguments
+) -> BlockArguments:
+    def arguments(case: BlockCase) -> Mapping[str, Any]:
+        given = dict(base(case))
+        for name, convert in converters.items():
+            if name in given:
+                given[name] = convert(given[name])
+        return given
+
+    return arguments
+
+
+def as_documents(value: Any) -> tuple[Document, ...]:
+    if not isinstance(value, list):
+        raise ValueError("adapters/agent_base_runtime.py: documents: must be a list")
+    documents: list[Document] = []
+    for item in value:
+        if not isinstance(item, Mapping) or not {"id", "text"} <= set(item):
+            raise ValueError(
+                "adapters/agent_base_runtime.py: documents: each item needs 'id' and 'text'"
+            )
+        documents.append(
+            Document(
+                id=item["id"],
+                text=item["text"],
+                score=item.get("score"),
+                metadata=dict(item.get("metadata") or {}),
+            )
+        )
+    return tuple(documents)
+
+
+def as_base64_bytes(value: Any) -> bytes:
+    if not isinstance(value, str):
+        raise ValueError("adapters/agent_base_runtime.py: bytes: must be a base64 string")
+    try:
+        return base64.b64decode(value, validate=True)
+    except binascii.Error as error:
+        raise ValueError("adapters/agent_base_runtime.py: bytes: not valid base64") from error
+
+
+def file_bytes_under(root: Path) -> Converter:
+    base = root.resolve()
+
+    def read(value: Any) -> bytes:
+        if not isinstance(value, str) or not value:
+            raise ValueError("adapters/agent_base_runtime.py: file: must be a relative path")
+        path = (base / value).resolve()
+        if not path.is_relative_to(base):
+            raise ValueError(f"adapters/agent_base_runtime.py: file: '{value}' is outside {base}")
+        return path.read_bytes()
+
+    return read
 
 
 def output_of(returned: Any) -> Any:

@@ -687,6 +687,19 @@ outcomes = await run_block_cases(
 
 - `BlockCase`: `case_id`, `arguments` (block arguments written as JSON), `expected` (per-block expectation), `requirement_id`, `dataset_version`.
 - `BlockTarget(runtime, block, collector, fixed=..., arguments=...)`: `fixed` holds Python object arguments that are the same for every case (providers, label lists, policies and so on). The block is called once with `fixed` and the case arguments.
+- Arguments that are not JSON (documents, file bytes) are converted per case with `arguments=converted_arguments({...})`. Ready converters: `as_documents` (a list of `{"id", "text", "score"?, "metadata"?}` to `Document`), `as_base64_bytes` (a base64 string to bytes), `file_bytes_under(root)` (a path relative to `root` to the file's bytes; a path outside `root` is refused). A conversion that fails makes that case an error result.
+
+```python
+from motif.evaluation.adapters.agent_base_runtime import as_documents, converted_arguments
+
+target = BlockTarget(
+    runtime,
+    rerank,
+    collector,
+    fixed={"provider": ranker, "limit": 5},
+    arguments=converted_arguments({"documents": as_documents}),
+)
+```
 - Each case runs inside its own `runtime.run(...)`.
 - `BlockOutcome`: `output` (return value), `error` (exception class name), `result` (an `ExecutionResult` built from that call's audit events and recordings, so calls, retries and latency inside the block follow the same rules).
 - Return values become plain JSON with `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, `Enum` becomes its value. Scoring code does not import `motif.agent`.
@@ -700,16 +713,20 @@ Deterministic metrics that score standard blocks directly from the `BlockOutcome
 
 | Function | Target block | `BlockCase.expected` | Metrics |
 |---|---|---|---|
-| `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `merge_ranked` | List of relevant document ids (not empty) | Case means of `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate` |
+| `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `rerank`, `merge_ranked` | List of relevant document ids (not empty) | Case means of `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate` |
 | `sql.sql_validity(outcomes)` | `text_to_sql` | Not used | `valid_rate` (share that passed the policy and produced SQL) |
 | `sql.execution_accuracy(outcomes, database)` | `text_to_sql` | `{"sql": gold SQL, "ordered": false}` | `execution_accuracy`, `execution_errors`, `dataset_errors` |
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | Expected object | `parse_success_rate`, `field_accuracy` (micro), `exact_match_rate` |
 | `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
+| `answer.answer_metrics(outcomes)` | `answer` | `{"abstain": bool, "evidence"?: [ids], "required"?, "forbidden"?}` | `decision_accuracy`, `false_abstain_rate`, `false_answer_rate`, `citation_precision`, `citation_recall`, `citation_f1`, `required_coverage`, `forbidden_violations`, `clean_rate` |
+| `documents.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [page text, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
 
 - Ranking metrics take document ids in order from the list the block actually returned (after `minimum_score` and `limit`); duplicates count only at their first position. They score the block output, not the provider response. `precision_at_k` reuses the function in `scoring/retrieval.py`, so its denominator is the number actually returned, not k.
 - Execution accuracy (EX) opens the SQLite database at `database` with `file:...?mode=ro` and `PRAGMA query_only=ON`, runs the generated and the gold SQL, and compares row multisets ignoring column names (including order when `ordered` is true). Cases whose gold SQL fails count as `dataset_errors` and leave the `scored` denominator. A failure of the generated SQL is an `execution_errors` and a wrong answer. A database that cannot be opened raises `ValueError`.
 - Structured output field accuracy pools the expected fields of all cases. Fields of error cases are in the denominator too. An exact match fails when there are extra fields.
-- Text metrics cover the deterministic part only. LLM-judged quality is out of scope.
+- Text metrics cover the deterministic part only. For judged quality (faithfulness, answer relevancy) of `generate` and `answer`, use the block-level DeepEval and Ragas functions (see "DeepEval and Ragas scoring").
+- `answer` already refuses quotes that are not in the given documents, so its metrics look at what the block cannot check: whether it answered or abstained when it should have, and whether it cited the right evidence. `false_abstain_rate` is over cases expected to answer (an error counts as not answering); `false_answer_rate` is over cases expected to abstain (an error is not an answer). Citations compare the set of cited `evidence_id`s with `evidence`; an abstained or failed answer cites nothing. An abstaining case cannot list `evidence`.
+- Page texts are compared after collapsing runs of whitespace. `character_error_rate` is total edits (Levenshtein, pages aligned by number) over total expected characters: a missing page counts all its characters, an extra page counts all of its own, so the rate can exceed 1. An error or a malformed output counts every expected character. The edit distance is pure Python and quadratic per page.
 
 **Label and span block metrics (`motif.evaluation.scoring.blocks`)**
 
@@ -768,6 +785,24 @@ outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answe
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
 summary = summarize_outcomes(outcomes)
 ```
+
+A single block result (`BlockOutcome` from `run_block_cases`) is judged the same way. The question and contexts come from the case arguments by dotted path, the answer from the block output:
+
+```python
+from motif.evaluation.adapters.deepeval_metrics import deepeval_block_outcomes
+from motif.evaluation.adapters.ragas_metrics import ragas_block_outcomes
+
+# answer block: arguments {"question", "documents"}, output {"text", "claims"}
+outcomes = await deepeval_block_outcomes(
+    outcome, judge=judge, question_path="question", answer_path="text", contexts_path="documents"
+)
+# generate block: arguments {"input": {"q", "docs"}}, output is the text
+outcomes += await ragas_block_outcomes(outcome, judge=judge, contexts_path="input.docs")
+```
+
+- Defaults: `question_path="input"`, `answer_path=""` (the output itself), no contexts. The DeepEval default metrics are `faithfulness` and `answer_relevancy`; the Ragas default is `faithfulness`.
+- A question that is not a string is passed as its JSON. Contexts are a list of strings or of objects with `text`. A missing question or malformed contexts raise `ValueError`.
+- A block result with `error` has no answer, so its metrics fail with `INPUT_MISSING` without asking the judge.
 
 - `judge` is an `async (prompt: str) -> str` function wrapping the app's model provider. Only this is passed to the packages, so no vendor API key is needed. Deterministic metrics get no judge, and if you choose only deterministic metrics you can call without one.
 - `summarize_outcomes` gives `count`, `scored_count`, `mean_score`, `pass_rate` and `failures` per metric.

@@ -17,6 +17,7 @@ from deepeval.models import DeepEvalBaseLLM  # noqa: E402
 from deepeval.test_case import LLMTestCase, ToolCall  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+from motif.evaluation.contracts.block import BlockOutcome  # noqa: E402
 from motif.evaluation.contracts.case import EvaluationCase  # noqa: E402
 from motif.evaluation.contracts.result import ExecutionResult  # noqa: E402
 from motif.evaluation.scoring.package_metrics import (  # noqa: E402
@@ -26,6 +27,7 @@ from motif.evaluation.scoring.package_metrics import (  # noqa: E402
     MetricInputs,
     MetricOutcome,
     MetricSpec,
+    block_package_outcomes,
     package_outcomes,
     requiring,
 )
@@ -124,5 +126,31 @@ async def deepeval_outcomes(
         metrics=metrics,
         judge=judge,
         answer_path=answer_path,
+        thresholds=thresholds,
+    )
+
+
+DEEPEVAL_BLOCK_METRICS = ("faithfulness", "answer_relevancy")
+
+
+async def deepeval_block_outcomes(
+    outcome: BlockOutcome,
+    *,
+    judge: Judge | None = None,
+    metrics: Sequence[str] = DEEPEVAL_BLOCK_METRICS,
+    question_path: str = "input",
+    answer_path: str = "",
+    contexts_path: str | None = None,
+    thresholds: Mapping[str, float] | None = None,
+) -> tuple[MetricOutcome, ...]:
+    return await block_package_outcomes(
+        PACKAGE,
+        DEEPEVAL_SPECS,
+        outcome,
+        metrics=metrics,
+        judge=judge,
+        question_path=question_path,
+        answer_path=answer_path,
+        contexts_path=contexts_path,
         thresholds=thresholds,
     )

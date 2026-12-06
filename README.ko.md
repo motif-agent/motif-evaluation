@@ -702,6 +702,19 @@ outcomes = await run_block_cases(
 
 - `BlockCase`: `case_id`, `arguments`(JSON으로 적는 블록 인자), `expected`(블록별 기대값), `requirement_id`, `dataset_version`.
 - `BlockTarget(runtime, block, collector, fixed=..., arguments=...)`: `fixed`는 케이스마다 같은 파이썬 객체 인자(프로바이더, 라벨 목록, 정책 등)다. 블록을 `fixed`와 케이스 인자로 한 번 호출한다.
+- JSON이 아닌 인자(문서, 파일 바이트)는 `arguments=converted_arguments({...})`로 케이스마다 변환한다. 준비된 변환기는 `as_documents`(`{"id", "text", "score"?, "metadata"?}` 목록을 `Document`로), `as_base64_bytes`(base64 문자열을 바이트로), `file_bytes_under(root)`(`root` 기준 상대 경로를 파일 바이트로, `root` 밖 경로는 거부)다. 변환에 실패한 케이스는 오류 결과가 된다.
+
+```python
+from motif.evaluation.adapters.agent_base_runtime import as_documents, converted_arguments
+
+target = BlockTarget(
+    runtime,
+    rerank,
+    collector,
+    fixed={"provider": ranker, "limit": 5},
+    arguments=converted_arguments({"documents": as_documents}),
+)
+```
 - 케이스마다 별도의 `runtime.run(...)` 안에서 실행한다.
 - `BlockOutcome`: `output`(반환값), `error`(예외 클래스 이름), `result`(그 호출의 감사 이벤트·녹화본으로 만든 `ExecutionResult`. 블록 안 호출·재시도·지연을 같은 규칙으로 본다).
 - 반환값은 `plain`으로 순수 JSON이 된다. 데이터클래스는 필드 dict, 튜플·집합은 리스트, `Decimal`은 문자열, 날짜·시각은 ISO 문자열, `Enum`은 값이다. 채점 코드는 `motif.agent`를 import하지 않는다.
@@ -715,16 +728,20 @@ outcomes = await run_block_cases(
 
 | 함수 | 대상 블록 | `BlockCase.expected` | 지표 |
 |---|---|---|---|
-| `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `merge_ranked` | 관련 문서 id 목록(비면 안 됨) | `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate`의 케이스 평균 |
+| `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `rerank`, `merge_ranked` | 관련 문서 id 목록(비면 안 됨) | `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate`의 케이스 평균 |
 | `sql.sql_validity(outcomes)` | `text_to_sql` | 쓰지 않음 | `valid_rate`(정책을 통과해 SQL을 낸 비율) |
 | `sql.execution_accuracy(outcomes, database)` | `text_to_sql` | `{"sql": 정답 SQL, "ordered": false}` | `execution_accuracy`, `execution_errors`, `dataset_errors` |
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | 기대 객체 | `parse_success_rate`, `field_accuracy`(micro), `exact_match_rate` |
 | `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
+| `answer.answer_metrics(outcomes)` | `answer` | `{"abstain": bool, "evidence"?: [id], "required"?, "forbidden"?}` | `decision_accuracy`, `false_abstain_rate`, `false_answer_rate`, `citation_precision`, `citation_recall`, `citation_f1`, `required_coverage`, `forbidden_violations`, `clean_rate` |
+| `documents.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [페이지 텍스트, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
 
 - 순위 지표는 블록이 실제로 반환한 목록(`minimum_score`·`limit` 적용 후)에서 문서 id를 순서대로 뽑고 중복은 첫 위치만 센다. 공급자 응답이 아니라 블록 출력을 채점한다. `precision_at_k`는 기존 `scoring/retrieval.py`의 함수를 재사용하므로 분모가 k가 아니라 실제 반환 개수다.
 - 실행 정확도(EX)는 `database` 경로의 SQLite를 `file:...?mode=ro`와 `PRAGMA query_only=ON`으로 열어 생성 SQL과 정답 SQL을 각각 실행하고, 열 이름을 무시한 행 다중집합으로 비교한다(`ordered`가 참이면 순서까지). 정답 SQL이 실행에 실패한 케이스는 `dataset_errors`로 세고 `scored` 분모에서 뺀다. 생성 SQL의 실행 실패는 `execution_errors`이며 오답이다. 열 수 없으면 `ValueError`다.
 - 구조화 출력의 필드 정확도는 전체 케이스의 기대 필드를 합쳐 계산한다. 오류 케이스의 필드도 분모에 든다. 완전 일치는 추가 필드가 있으면 불일치다.
-- 텍스트 지표는 결정적 부분만 본다. LLM 판정 품질은 다루지 않는다.
+- 텍스트 지표는 결정적 부분만 본다. `generate`·`answer`의 판정 품질(충실도, 답변 관련성)은 블록 단위 DeepEval·Ragas 함수로 본다("DeepEval·Ragas 채점" 참고).
+- `answer`는 문서에 없는 인용을 이미 블록이 거부하므로, 지표는 블록이 확인할 수 없는 것을 본다. 답해야 할 때 답했는지·기권해야 할 때 기권했는지, 맞는 근거를 인용했는지다. `false_abstain_rate`의 분모는 답해야 하는 케이스다(오류는 답하지 못한 것으로 센다). `false_answer_rate`의 분모는 기권해야 하는 케이스다(오류는 답이 아니다). 인용은 인용한 `evidence_id` 집합을 `evidence`와 비교하며, 기권했거나 실패한 답은 아무것도 인용하지 않은 것이다. 기권 케이스에는 `evidence`를 적을 수 없다.
+- 페이지 텍스트는 연속 공백을 하나로 합친 뒤 비교한다. `character_error_rate`는 전체 편집 횟수(레벤슈타인, 페이지 번호 순으로 맞춤)를 전체 기대 문자 수로 나눈 값이다. 빠진 페이지는 그 문자 전부, 남는 페이지는 그 페이지 문자 전부를 세므로 1을 넘을 수 있다. 오류나 깨진 출력은 기대 문자 전부를 오류로 센다. 편집 거리는 순수 파이썬이며 페이지마다 제곱 시간이 든다.
 
 **라벨·스팬 블록 지표 (`motif.evaluation.scoring.blocks`)**
 
@@ -784,6 +801,24 @@ outcomes = await deepeval_outcomes(case, result, judge=judge, answer_path="answe
 outcomes += await ragas_outcomes(case, result, judge=judge, metrics=["non_llm_context_recall"])
 summary = summarize_outcomes(outcomes)
 ```
+
+블록 결과 하나(`run_block_cases`의 `BlockOutcome`)도 같은 방식으로 판정한다. 질문과 문맥은 케이스 인자에서 점 경로로, 답은 블록 출력에서 읽는다.
+
+```python
+from motif.evaluation.adapters.deepeval_metrics import deepeval_block_outcomes
+from motif.evaluation.adapters.ragas_metrics import ragas_block_outcomes
+
+# answer 블록: 인자 {"question", "documents"}, 출력 {"text", "claims"}
+outcomes = await deepeval_block_outcomes(
+    outcome, judge=judge, question_path="question", answer_path="text", contexts_path="documents"
+)
+# generate 블록: 인자 {"input": {"q", "docs"}}, 출력은 텍스트
+outcomes += await ragas_block_outcomes(outcome, judge=judge, contexts_path="input.docs")
+```
+
+- 기본값은 `question_path="input"`, `answer_path=""`(출력 자체), 문맥 없음이다. DeepEval 기본 지표는 `faithfulness`·`answer_relevancy`, Ragas 기본 지표는 `faithfulness`다.
+- 문자열이 아닌 질문은 JSON으로 넘긴다. 문맥은 문자열 목록이거나 `text`가 있는 객체 목록이다. 질문이 없거나 문맥 모양이 틀리면 `ValueError`다.
+- `error`가 있는 블록 결과는 답이 없으므로 judge에 묻지 않고 `INPUT_MISSING`으로 실패한다.
 
 - `judge`는 앱의 모델 공급자를 감싼 `async (prompt: str) -> str` 함수다. 패키지에는 이것만 넘기므로 공급사 API 키가 필요 없다. 결정적 지표에는 judge를 넘기지 않으며, 결정적 지표만 고르면 judge 없이 부를 수 있다.
 - `summarize_outcomes`는 지표별 `count`·`scored_count`·`mean_score`·`pass_rate`·`failures`를 낸다.
