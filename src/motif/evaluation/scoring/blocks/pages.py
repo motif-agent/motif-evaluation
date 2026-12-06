@@ -4,7 +4,7 @@ from motif.evaluation.analysis.block_runner import ratio
 from motif.evaluation.contracts.block import BlockOutcome
 from motif.evaluation.scoring.blocks.counts import Metrics
 
-MODULE = "scoring/blocks/documents.py"
+MODULE = "scoring/blocks/pages.py"
 
 
 def comparable(text: str) -> str:

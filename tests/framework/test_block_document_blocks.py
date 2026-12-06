@@ -16,15 +16,15 @@ from motif.agent.blocks.rerank import rerank
 from motif.agent.blocks.rerank.provider import RerankProvider, RerankRequest
 
 from motif.evaluation.adapters.agent_base_runtime import (
-    as_base64_bytes,
-    as_documents,
     converted_arguments,
+    decoded_base64,
+    documents_of,
     file_bytes_under,
 )
 from motif.evaluation.analysis.block_runner import run_block_cases
 from motif.evaluation.contracts.block import BlockCase
 from motif.evaluation.scoring.blocks.answer import answer_metrics
-from motif.evaluation.scoring.blocks.documents import parse_document_metrics
+from motif.evaluation.scoring.blocks.pages import parse_document_metrics
 from motif.evaluation.scoring.blocks.ranking import ranking_metrics
 
 REFUND = {"id": "refund", "text": "환불은 결제 후 7일 이내에 신청할 수 있습니다."}
@@ -74,7 +74,7 @@ async def test_answer_decisions_citations_and_text_are_scored_on_the_real_block(
         answer,
         [model],
         {"model": model},
-        arguments=converted_arguments({"documents": as_documents}),
+        arguments=converted_arguments({"documents": documents_of}),
     )
     cases = [
         BlockCase(
@@ -125,7 +125,7 @@ async def test_answer_quoting_text_that_is_not_in_the_documents_is_an_error() ->
         answer,
         [model],
         {"model": model},
-        arguments=converted_arguments({"documents": as_documents}),
+        arguments=converted_arguments({"documents": documents_of}),
     )
     case = BlockCase(
         case_id="misquote",
@@ -152,7 +152,7 @@ async def test_rerank_is_scored_with_the_ranking_metrics() -> None:
         rerank,
         [ranker],
         {"provider": ranker, "limit": 2},
-        arguments=converted_arguments({"documents": as_documents}),
+        arguments=converted_arguments({"documents": documents_of}),
     )
     cases = [
         BlockCase(
@@ -195,7 +195,7 @@ async def test_parse_document_text_is_scored_by_character_error_rate(tmp_path: P
         parse_document,
         [parser],
         {"provider": parser},
-        arguments=converted_arguments({"source": as_base64_bytes}),
+        arguments=converted_arguments({"source": decoded_base64}),
     )
     invoice = BlockCase(
         case_id="invoice",

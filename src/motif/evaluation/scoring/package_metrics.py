@@ -37,13 +37,13 @@ class MetricInputs:
     reference_contexts: tuple[str, ...]
 
 
-MISSING = object()
+ABSENT = object()
 
 
 def value_at(value: Any, path: str) -> Any:
     for key in path.split(".") if path else ():
         if not isinstance(value, Mapping) or key not in value:
-            return MISSING
+            return ABSENT
         value = value[key]
     return value
 
@@ -79,7 +79,7 @@ def metric_inputs(case: EvaluationCase, result: ExecutionResult, answer_path: st
 
 def argument_text(outcome: BlockOutcome, path: str) -> str:
     value = value_at(outcome.case.arguments, path)
-    if value is MISSING or value is None:
+    if value is ABSENT or value is None:
         raise ValueError(
             f"{MODULE}: question_path: case '{outcome.case.case_id}' has no argument at '{path}'"
         )
@@ -294,12 +294,12 @@ async def package_outcomes(
     thresholds: Mapping[str, float] | None,
 ) -> tuple[MetricOutcome, ...]:
     inputs = metric_inputs(case, result, answer_path)
-    return await inputs_outcomes(
+    return await measured_outcomes(
         package, specs, case.case_id, inputs, metrics=metrics, judge=judge, thresholds=thresholds
     )
 
 
-async def inputs_outcomes(
+async def measured_outcomes(
     package: str,
     specs: Mapping[str, MetricSpec],
     case_id: str,
@@ -332,7 +332,7 @@ async def block_package_outcomes(
     inputs = block_metric_inputs(
         outcome, question_path=question_path, answer_path=answer_path, contexts_path=contexts_path
     )
-    return await inputs_outcomes(
+    return await measured_outcomes(
         package,
         specs,
         outcome.case.case_id,

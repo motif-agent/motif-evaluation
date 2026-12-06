@@ -687,17 +687,17 @@ outcomes = await run_block_cases(
 
 - `BlockCase`: `case_id`, `arguments` (block arguments written as JSON), `expected` (per-block expectation), `requirement_id`, `dataset_version`.
 - `BlockTarget(runtime, block, collector, fixed=..., arguments=...)`: `fixed` holds Python object arguments that are the same for every case (providers, label lists, policies and so on). The block is called once with `fixed` and the case arguments.
-- Arguments that are not JSON (documents, file bytes) are converted per case with `arguments=converted_arguments({...})`. Ready converters: `as_documents` (a list of `{"id", "text", "score"?, "metadata"?}` to `Document`), `as_base64_bytes` (a base64 string to bytes), `file_bytes_under(root)` (a path relative to `root` to the file's bytes; a path outside `root` is refused). A conversion that fails makes that case an error result.
+- Arguments that are not JSON (documents, file bytes) are converted per case with `arguments=converted_arguments({...})`. Ready converters: `documents_of` (a list of `{"id", "text", "score"?, "metadata"?}` to `Document`), `decoded_base64` (a base64 string to bytes), `file_bytes_under(root)` (a path relative to `root` to the file's bytes; a path outside `root` is refused). A conversion that fails makes that case an error result.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import as_documents, converted_arguments
+from motif.evaluation.adapters.agent_base_runtime import documents_of, converted_arguments
 
 target = BlockTarget(
     runtime,
     rerank,
     collector,
     fixed={"provider": ranker, "limit": 5},
-    arguments=converted_arguments({"documents": as_documents}),
+    arguments=converted_arguments({"documents": documents_of}),
 )
 ```
 - Each case runs inside its own `runtime.run(...)`.
@@ -719,7 +719,7 @@ Deterministic metrics that score standard blocks directly from the `BlockOutcome
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | Expected object | `parse_success_rate`, `field_accuracy` (micro), `exact_match_rate` |
 | `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
 | `answer.answer_metrics(outcomes)` | `answer` | `{"abstain": bool, "evidence"?: [ids], "required"?, "forbidden"?}` | `decision_accuracy`, `false_abstain_rate`, `false_answer_rate`, `citation_precision`, `citation_recall`, `citation_f1`, `required_coverage`, `forbidden_violations`, `clean_rate` |
-| `documents.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [page text, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
+| `pages.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [page text, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
 
 - Ranking metrics take document ids in order from the list the block actually returned (after `minimum_score` and `limit`); duplicates count only at their first position. They score the block output, not the provider response. `precision_at_k` reuses the function in `scoring/retrieval.py`, so its denominator is the number actually returned, not k.
 - Execution accuracy (EX) opens the SQLite database at `database` with `file:...?mode=ro` and `PRAGMA query_only=ON`, runs the generated and the gold SQL, and compares row multisets ignoring column names (including order when `ordered` is true). Cases whose gold SQL fails count as `dataset_errors` and leave the `scored` denominator. A failure of the generated SQL is an `execution_errors` and a wrong answer. A database that cannot be opened raises `ValueError`.

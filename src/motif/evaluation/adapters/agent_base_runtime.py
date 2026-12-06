@@ -87,7 +87,7 @@ def converted_arguments(
     return arguments
 
 
-def as_documents(value: Any) -> tuple[Document, ...]:
+def documents_of(value: Any) -> tuple[Document, ...]:
     if not isinstance(value, list):
         raise ValueError("adapters/agent_base_runtime.py: documents: must be a list")
     documents: list[Document] = []
@@ -107,7 +107,7 @@ def as_documents(value: Any) -> tuple[Document, ...]:
     return tuple(documents)
 
 
-def as_base64_bytes(value: Any) -> bytes:
+def decoded_base64(value: Any) -> bytes:
     if not isinstance(value, str):
         raise ValueError("adapters/agent_base_runtime.py: bytes: must be a base64 string")
     try:

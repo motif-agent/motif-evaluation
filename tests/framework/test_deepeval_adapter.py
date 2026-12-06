@@ -19,7 +19,7 @@ from collected_runs import (
 from motif.agent.blocks.answer import answer
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 
-from motif.evaluation.adapters.agent_base_runtime import as_documents, converted_arguments
+from motif.evaluation.adapters.agent_base_runtime import converted_arguments, documents_of
 from motif.evaluation.adapters.deepeval_metrics import (
     DEEPEVAL_METRICS,
     deepeval_block_outcomes,
@@ -178,7 +178,7 @@ async def answered_block_outcome() -> Any:
         answer,
         [model],
         {"model": model},
-        arguments=converted_arguments({"documents": as_documents}),
+        arguments=converted_arguments({"documents": documents_of}),
     )
     case = BlockCase(
         case_id="refund",

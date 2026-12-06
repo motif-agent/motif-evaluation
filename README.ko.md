@@ -702,17 +702,17 @@ outcomes = await run_block_cases(
 
 - `BlockCase`: `case_id`, `arguments`(JSON으로 적는 블록 인자), `expected`(블록별 기대값), `requirement_id`, `dataset_version`.
 - `BlockTarget(runtime, block, collector, fixed=..., arguments=...)`: `fixed`는 케이스마다 같은 파이썬 객체 인자(프로바이더, 라벨 목록, 정책 등)다. 블록을 `fixed`와 케이스 인자로 한 번 호출한다.
-- JSON이 아닌 인자(문서, 파일 바이트)는 `arguments=converted_arguments({...})`로 케이스마다 변환한다. 준비된 변환기는 `as_documents`(`{"id", "text", "score"?, "metadata"?}` 목록을 `Document`로), `as_base64_bytes`(base64 문자열을 바이트로), `file_bytes_under(root)`(`root` 기준 상대 경로를 파일 바이트로, `root` 밖 경로는 거부)다. 변환에 실패한 케이스는 오류 결과가 된다.
+- JSON이 아닌 인자(문서, 파일 바이트)는 `arguments=converted_arguments({...})`로 케이스마다 변환한다. 준비된 변환기는 `documents_of`(`{"id", "text", "score"?, "metadata"?}` 목록을 `Document`로), `decoded_base64`(base64 문자열을 바이트로), `file_bytes_under(root)`(`root` 기준 상대 경로를 파일 바이트로, `root` 밖 경로는 거부)다. 변환에 실패한 케이스는 오류 결과가 된다.
 
 ```python
-from motif.evaluation.adapters.agent_base_runtime import as_documents, converted_arguments
+from motif.evaluation.adapters.agent_base_runtime import documents_of, converted_arguments
 
 target = BlockTarget(
     runtime,
     rerank,
     collector,
     fixed={"provider": ranker, "limit": 5},
-    arguments=converted_arguments({"documents": as_documents}),
+    arguments=converted_arguments({"documents": documents_of}),
 )
 ```
 - 케이스마다 별도의 `runtime.run(...)` 안에서 실행한다.
@@ -734,7 +734,7 @@ target = BlockTarget(
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | 기대 객체 | `parse_success_rate`, `field_accuracy`(micro), `exact_match_rate` |
 | `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
 | `answer.answer_metrics(outcomes)` | `answer` | `{"abstain": bool, "evidence"?: [id], "required"?, "forbidden"?}` | `decision_accuracy`, `false_abstain_rate`, `false_answer_rate`, `citation_precision`, `citation_recall`, `citation_f1`, `required_coverage`, `forbidden_violations`, `clean_rate` |
-| `documents.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [페이지 텍스트, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
+| `pages.parse_document_metrics(outcomes)` | `parse_document` | `{"pages": [페이지 텍스트, ...]}` | `character_error_rate`, `page_count_accuracy`, `exact_page_rate`, `exact_document_rate` |
 
 - 순위 지표는 블록이 실제로 반환한 목록(`minimum_score`·`limit` 적용 후)에서 문서 id를 순서대로 뽑고 중복은 첫 위치만 센다. 공급자 응답이 아니라 블록 출력을 채점한다. `precision_at_k`는 기존 `scoring/retrieval.py`의 함수를 재사용하므로 분모가 k가 아니라 실제 반환 개수다.
 - 실행 정확도(EX)는 `database` 경로의 SQLite를 `file:...?mode=ro`와 `PRAGMA query_only=ON`으로 열어 생성 SQL과 정답 SQL을 각각 실행하고, 열 이름을 무시한 행 다중집합으로 비교한다(`ordered`가 참이면 순서까지). 정답 SQL이 실행에 실패한 케이스는 `dataset_errors`로 세고 `scored` 분모에서 뺀다. 생성 SQL의 실행 실패는 `execution_errors`이며 오답이다. 열 수 없으면 `ValueError`다.
