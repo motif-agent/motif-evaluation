@@ -707,7 +707,9 @@ outcomes = await run_block_cases(
 - 반환값은 `plain`으로 순수 JSON이 된다. 데이터클래스는 필드 dict, 튜플·집합은 리스트, `Decimal`은 문자열, 날짜·시각은 ISO 문자열, `Enum`은 값이다. 채점 코드는 `motif.agent`를 import하지 않는다.
 - `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)`: 예외와 시간 초과는 `error`가 있는 결과로 남는다. 오류 결과는 지표에서 오답으로 센다.
 
-**순위·SQL·구조·대화 블록 지표 (`motif.evaluation.scoring.blocks`)**
+**순위·SQL·구조·텍스트 블록 지표 (`motif.evaluation.scoring.blocks`)**
+
+블록 지표는 결과가 모델이나 외부 데이터에 따라 달라지는 블록만 다룬다. 출력이 사양으로 정해지는 블록(`normalize`, `calculate`, `render_template`, `query_sql`, `dispatch_tool`, `clarify`, `track_state`)은 여기서 지표를 두지 않는다. motif-agent의 단위 시험이 이를 덮고, 품질에 주는 영향은 에이전트 단위 평가에서 드러난다.
 
 `run_block_cases`가 돌려준 `BlockOutcome` 목록으로 표준 블록을 직접 채점하는 결정적 지표다. 모든 함수는 `dict[str, float | int | None]`을 돌려준다. `error`가 있는 결과는 출력이 있어도 오답으로 세고 `errors`로 따로 센다. 분모가 0이면 `None`이다. `expected` 형식이 맞지 않으면 `ValueError`다. JSON 값 비교는 `equality.same_value`를 쓴다(`True`와 `1`은 다르고 `1`과 `1.0`은 같다).
 
@@ -716,19 +718,12 @@ outcomes = await run_block_cases(
 | `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `merge_ranked` | 관련 문서 id 목록(비면 안 됨) | `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate`의 케이스 평균 |
 | `sql.sql_validity(outcomes)` | `text_to_sql` | 쓰지 않음 | `valid_rate`(정책을 통과해 SQL을 낸 비율) |
 | `sql.execution_accuracy(outcomes, database)` | `text_to_sql` | `{"sql": 정답 SQL, "ordered": false}` | `execution_accuracy`, `execution_errors`, `dataset_errors` |
-| `sql.query_result_accuracy(outcomes)` | `query_sql` | `{"rows": [[...]], "ordered": false}` | `result_accuracy` |
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | 기대 객체 | `parse_success_rate`, `field_accuracy`(micro), `exact_match_rate` |
-| `numeric.calculation_accuracy(outcomes, tolerance=None)` | `calculate` | 유한한 수 | `accuracy` |
-| `text.text_metrics(outcomes)` | `render_template`, `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
-| `dialogue.clarification_metrics(outcomes)` | `clarify` | 누락 슬롯 이름 목록(빈 목록은 되물을 필요 없음) | `missing_precision`, `missing_recall`, `exact_match_rate`, `unnecessary_clarification_rate` |
-| `dialogue.state_tracking_metrics(outcomes)` | `track_state` | `{"slots": {...}, "turn"?}` | `slot_accuracy`, `joint_goal_accuracy`, `exact_state_match_rate` |
-| `tools.tool_dispatch_metrics(outcomes)` | `dispatch_tool` | `null` 또는 `{"result": 값}` | `success_rate`, `result_match_rate` |
+| `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
 
 - 순위 지표는 블록이 실제로 반환한 목록(`minimum_score`·`limit` 적용 후)에서 문서 id를 순서대로 뽑고 중복은 첫 위치만 센다. 공급자 응답이 아니라 블록 출력을 채점한다. `precision_at_k`는 기존 `scoring/retrieval.py`의 함수를 재사용하므로 분모가 k가 아니라 실제 반환 개수다.
 - 실행 정확도(EX)는 `database` 경로의 SQLite를 `file:...?mode=ro`와 `PRAGMA query_only=ON`으로 열어 생성 SQL과 정답 SQL을 각각 실행하고, 열 이름을 무시한 행 다중집합으로 비교한다(`ordered`가 참이면 순서까지). 정답 SQL이 실행에 실패한 케이스는 `dataset_errors`로 세고 `scored` 분모에서 뺀다. 생성 SQL의 실행 실패는 `execution_errors`이며 오답이다. 열 수 없으면 `ValueError`다.
 - 구조화 출력의 필드 정확도는 전체 케이스의 기대 필드를 합쳐 계산한다. 오류 케이스의 필드도 분모에 든다. 완전 일치는 추가 필드가 있으면 불일치다.
-- 슬롯 정확도의 분모는 기대 슬롯과 출력 슬롯의 합집합이라 지어낸 슬롯도 오답이다.
-- `clarify`의 오류 결과는 정밀도 분모에는 들지 않고 재현율·완전 일치율·`errors`에 반영된다.
 - 텍스트 지표는 결정적 부분만 본다. LLM 판정 품질은 다루지 않는다.
 
 **라벨·스팬 블록 지표 (`motif.evaluation.scoring.blocks`)**
@@ -743,7 +738,6 @@ outcomes = await run_block_cases(
 | `labels.classify_batch_metrics` | 텍스트 순서대로 라벨 또는 `null` 목록 | `batches`, `failed_batches`와 원소 단위 classify 지표. 배치 오류·길이 불일치는 그 배치의 모든 원소를 실패로 센다 |
 | `labels.link_entity_metrics(k=5)` | 기대 코드 또는 `null`(연결 없음) | `accuracy`, `linked_accuracy`, `no_link_accuracy`, `candidate_recall@k`(기대 코드가 반환 후보 앞 k개 안에 있는 비율) |
 | `labels.resolve_date_metrics` | `"YYYY-MM-DD"` 또는 `null`(해석 불가) | `accuracy`, `resolved_accuracy`, `unresolved_accuracy`, `decided_by:rules|model` |
-| `labels.normalize_metrics` | 기대 문자열 | `exact_match` |
 | `spans.extract_metrics` | `[{"type", "start", "end"}]` | 엄격 `precision`·`recall`·`f1`(유형·시작·끝 일치), 완화 `lenient_*`(같은 유형, 범위 겹침, 일대일 대응), 유형별 `f1:`, `exact_case_rate` |
 | `spans.mask_pii_metrics` | `[{"kind", "start", "end"}]`, 범위는 `arguments["text"]` 기준 | `precision`·`recall`·`f1`(종류·범위 일치), `pii_cases`, `leaked_cases`, `leak_rate` |
 

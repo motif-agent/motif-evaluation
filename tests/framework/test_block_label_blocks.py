@@ -10,7 +10,6 @@ from motif.agent.blocks.classify import Label, classify, classify_batch
 from motif.agent.blocks.extract import EntityType, extract
 from motif.agent.blocks.link_entity import link_entity
 from motif.agent.blocks.mask_pii import mask_pii
-from motif.agent.blocks.normalize import normalize
 from motif.agent.blocks.repository.master import MasterProvider, MasterQuery
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.resolve_date import resolve_date
@@ -23,7 +22,6 @@ from motif.evaluation.scoring.blocks.labels import (
     classify_batch_metrics,
     classify_metrics,
     link_entity_metrics,
-    normalize_metrics,
     resolve_date_metrics,
 )
 from motif.evaluation.scoring.blocks.spans import extract_metrics, mask_pii_metrics
@@ -202,13 +200,3 @@ async def test_mask_pii_misses_an_uncovered_number_and_reports_the_leak() -> Non
     assert metrics["precision"] == 1.0
     assert metrics["recall"] == pytest.approx(1 / 2)
     assert (metrics["leaked_cases"], metrics["leak_rate"]) == (1, pytest.approx(1 / 2))
-
-
-async def test_normalize_exact_match_against_the_real_steps() -> None:
-    target = target_of(normalize, {})
-    cases = [
-        BlockCase(case_id="width", arguments={"text": "ＡＢＣ  1\t2"}, expected="ABC 1 2"),
-        BlockCase(case_id="kept", arguments={"text": "a  b"}, expected="a  b"),
-    ]
-    metrics = normalize_metrics(await run_block_cases(cases, target.execute))
-    assert metrics["exact_match"] == pytest.approx(1 / 2)

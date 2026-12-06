@@ -692,7 +692,9 @@ outcomes = await run_block_cases(
 - Return values become plain JSON with `plain`: dataclasses become field dicts, tuples and sets become lists, `Decimal` becomes a string, dates and times become ISO strings, `Enum` becomes its value. Scoring code does not import `motif.agent`.
 - `run_block_cases(cases, execute, concurrency=4, timeout_s=60.0)`: exceptions and timeouts are kept as results with `error`. Error results count as wrong answers in metrics.
 
-**Ranking, SQL, structured and dialogue block metrics (`motif.evaluation.scoring.blocks`)**
+**Ranking, SQL, structured and text block metrics (`motif.evaluation.scoring.blocks`)**
+
+Block metrics cover only blocks whose result depends on a model or external data. Blocks whose output is fixed by their specification (`normalize`, `calculate`, `render_template`, `query_sql`, `dispatch_tool`, `clarify`, `track_state`) have no metrics here; motif-agent's unit tests cover them, and their effect on quality shows up in agent-level evaluation.
 
 Deterministic metrics that score standard blocks directly from the `BlockOutcome` list `run_block_cases` returns. Every function returns `dict[str, float | int | None]`. A result with `error` counts as wrong even if it has output, and is also counted under `errors`. A zero denominator gives `None`. A malformed `expected` raises `ValueError`. JSON values are compared with `equality.same_value` (`True` and `1` differ, `1` and `1.0` are equal).
 
@@ -701,19 +703,12 @@ Deterministic metrics that score standard blocks directly from the `BlockOutcome
 | `ranking.ranking_metrics(outcomes, k)` | `retrieve`, `merge_ranked` | List of relevant document ids (not empty) | Case means of `recall_at_k`, `precision_at_k`, `mrr`, `ndcg_at_k`, `hit_rate` |
 | `sql.sql_validity(outcomes)` | `text_to_sql` | Not used | `valid_rate` (share that passed the policy and produced SQL) |
 | `sql.execution_accuracy(outcomes, database)` | `text_to_sql` | `{"sql": gold SQL, "ordered": false}` | `execution_accuracy`, `execution_errors`, `dataset_errors` |
-| `sql.query_result_accuracy(outcomes)` | `query_sql` | `{"rows": [[...]], "ordered": false}` | `result_accuracy` |
 | `structured.structured_output_metrics(outcomes)` | `structured_output` | Expected object | `parse_success_rate`, `field_accuracy` (micro), `exact_match_rate` |
-| `numeric.calculation_accuracy(outcomes, tolerance=None)` | `calculate` | A finite number | `accuracy` |
-| `text.text_metrics(outcomes)` | `render_template`, `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
-| `dialogue.clarification_metrics(outcomes)` | `clarify` | List of missing slot names (empty means no question needed) | `missing_precision`, `missing_recall`, `exact_match_rate`, `unnecessary_clarification_rate` |
-| `dialogue.state_tracking_metrics(outcomes)` | `track_state` | `{"slots": {...}, "turn"?}` | `slot_accuracy`, `joint_goal_accuracy`, `exact_state_match_rate` |
-| `tools.tool_dispatch_metrics(outcomes)` | `dispatch_tool` | `null` or `{"result": value}` | `success_rate`, `result_match_rate` |
+| `text.text_metrics(outcomes)` | `generate` | `{"exact"?, "required"?, "forbidden"?}` | `exact_match_rate`, `required_coverage`, `forbidden_violations`, `clean_rate` |
 
 - Ranking metrics take document ids in order from the list the block actually returned (after `minimum_score` and `limit`); duplicates count only at their first position. They score the block output, not the provider response. `precision_at_k` reuses the function in `scoring/retrieval.py`, so its denominator is the number actually returned, not k.
 - Execution accuracy (EX) opens the SQLite database at `database` with `file:...?mode=ro` and `PRAGMA query_only=ON`, runs the generated and the gold SQL, and compares row multisets ignoring column names (including order when `ordered` is true). Cases whose gold SQL fails count as `dataset_errors` and leave the `scored` denominator. A failure of the generated SQL is an `execution_errors` and a wrong answer. A database that cannot be opened raises `ValueError`.
 - Structured output field accuracy pools the expected fields of all cases. Fields of error cases are in the denominator too. An exact match fails when there are extra fields.
-- The slot accuracy denominator is the union of expected and output slots, so invented slots are wrong.
-- `clarify` error results are not in the precision denominator but count toward recall, exact match rate and `errors`.
 - Text metrics cover the deterministic part only. LLM-judged quality is out of scope.
 
 **Label and span block metrics (`motif.evaluation.scoring.blocks`)**
@@ -727,7 +722,6 @@ Pure functions that take the `BlockOutcome` list from `run_block_cases` and retu
 | `labels.classify_batch_metrics` | Labels or `null` in text order | `batches`, `failed_batches` and per-item classify metrics. A batch error or length mismatch fails every item of that batch |
 | `labels.link_entity_metrics(k=5)` | Expected code or `null` (no link) | `accuracy`, `linked_accuracy`, `no_link_accuracy`, `candidate_recall@k` (share with the expected code among the first k returned candidates) |
 | `labels.resolve_date_metrics` | `"YYYY-MM-DD"` or `null` (unresolvable) | `accuracy`, `resolved_accuracy`, `unresolved_accuracy`, `decided_by:rules|model` |
-| `labels.normalize_metrics` | Expected string | `exact_match` |
 | `spans.extract_metrics` | `[{"type", "start", "end"}]` | Strict `precision`, `recall`, `f1` (type, start and end match), lenient `lenient_*` (same type, overlapping range, one-to-one), per-type `f1:`, `exact_case_rate` |
 | `spans.mask_pii_metrics` | `[{"kind", "start", "end"}]`, ranges relative to `arguments["text"]` | `precision`, `recall`, `f1` (kind and range match), `pii_cases`, `leaked_cases`, `leak_rate` |
 

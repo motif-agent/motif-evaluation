@@ -8,7 +8,6 @@ from motif.evaluation.scoring.blocks.labels import (
     classify_metrics,
     classify_multiple_metrics,
     link_entity_metrics,
-    normalize_metrics,
     resolve_date_metrics,
 )
 from motif.evaluation.scoring.blocks.spans import extract_metrics, mask_pii_metrics
@@ -179,16 +178,6 @@ def test_resolve_date_scores_exact_dates_unresolved_and_deciders() -> None:
         resolve_date_metrics([outcome("20261127", {"value": "20261127", "decided_by": "rules"})])
 
 
-def test_normalize_is_exact_match_and_errors_are_wrong() -> None:
-    metrics = normalize_metrics(
-        [outcome("a b", "a b"), outcome("a b", "a  b"), outcome("x", error="ValueError")]
-    )
-    assert (metrics["exact_match"], metrics["failed"]) == (pytest.approx(1 / 3), 1)
-    assert normalize_metrics([])["exact_match"] is None
-    with pytest.raises(ValueError, match="must be a string"):
-        normalize_metrics([outcome(None, "x")])
-
-
 def entity(kind: str, start: int, end: int) -> dict[str, Any]:
     return {"type": kind, "text": "x", "start": start, "end": end}
 
@@ -303,7 +292,6 @@ def test_single_label_classify_scores_the_first_choice() -> None:
 
 
 def test_an_error_outcome_is_wrong_even_when_it_carries_an_output() -> None:
-    assert normalize_metrics([outcome("x", "x", error="Boom")])["exact_match"] == 0.0
     spans = extract_metrics(
         [outcome([entity("date", 0, 4)], {"entities": [entity("date", 0, 4)]}, error="Boom")]
     )
