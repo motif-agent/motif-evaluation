@@ -320,3 +320,32 @@ def test_the_mapping_needs_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture
     audit = ["run", "--cases", str(cases), "--audit", "a", "--otel-mapping", "m"]
     assert main(audit) == 2
     assert "--otel-mapping" in capsys.readouterr().err
+
+
+TRACES = Path(__file__).parents[1] / "data" / "traces"
+
+
+@pytest.mark.parametrize("name", ["pydantic_ai", "langgraph"])
+async def test_traces_written_by_real_frameworks_are_read(name: str) -> None:
+    scored = case(
+        case_id="c1",
+        expected_effects={"refund": "confirmed"},
+        expected_tool_calls=[{"name": "refund", "args": {"order": "A"}}],
+    )
+    result = await OtelTarget(read_spans(TRACES / f"{name}.jsonl"), REFUNDS).execute(scored)
+    assert (result.output, result.output_observed) == ("refunded A", True)
+    assert findings(scored, result) == [] and check_efficiency(scored, result) == []
+
+
+async def test_a_reused_call_id_does_not_lend_its_arguments_to_another_call() -> None:
+    def asks(at: int, order: str) -> Span:
+        part = {"type": "tool_call", "id": "1", "name": "refund", "arguments": {"order": order}}
+        parts = json.dumps([{"role": "assistant", "parts": [part]}])
+        named = {"gen_ai.operation.name": "chat", "gen_ai.output.messages": parts}
+        return span("chat", at, attributes=named)
+
+    called = tool("refund", 5, **{"gen_ai.tool.call.id": "1"})
+    known = await result_of(root(), asks(1, "A"), called)
+    assert next(s for s in known.steps if s.type == "tool").args_hash is not None
+    unclear = await result_of(root(), asks(1, "A"), asks(2, "B"), called)
+    assert next(s for s in unclear.steps if s.type == "tool").args_hash is None

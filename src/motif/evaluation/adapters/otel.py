@@ -1,3 +1,4 @@
+import ast
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -63,6 +64,7 @@ KIND_BY_OPENINFERENCE = {
     "TOOL": "tool",
     "RETRIEVER": "retrieval",
 }
+OUTPUT_ATTRIBUTES = ("output.value", "final_result")
 SETTLED_STATES = frozenset({"confirmed", "failed", "human_review"})
 VERDICT_BY_LABEL = {"pass": True, "passed": True, "fail": False, "failed": False}
 STEP_TYPE_BY_KIND = {"agent": "delegation", "retrieval": "retrieval"}
@@ -92,6 +94,7 @@ class OtelMapping(BaseModel):
     case_id_attribute: str | None = None
     effects: dict[str, EffectTool] | None = None
     denied_errors: tuple[str, ...] = ()
+    output_attributes: tuple[str, ...] = ()
     output_from_last_model_call: bool = False
 
 
@@ -174,12 +177,47 @@ def name_of(span: Span, kind: str) -> str:
     return next((str(span.attributes[n]) for n in names if n in span.attributes), span.name)
 
 
-def arguments_of(span: Span) -> dict[str, Any] | None:
+def python_literal(text: str) -> Any:
+    """LangChain records tool input as the text of a Python dict, not as JSON."""
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+
+
+def recorded_arguments(span: Span) -> dict[str, Any] | None:
     for name in ("gen_ai.tool.call.arguments", "tool.parameters", "input.value"):
         value = decoded(span.attributes.get(name))
+        if isinstance(value, str):
+            value = python_literal(value)
         if isinstance(value, dict):
             return value
     return None
+
+
+def call_id_of(span: Span) -> str | None:
+    for name in ("gen_ai.tool.call.id", "tool.id"):
+        if name in span.attributes:
+            return str(span.attributes[name])
+    metadata = decoded(span.attributes.get("metadata"))
+    found = metadata.get("lc_tool_call_id") if isinstance(metadata, dict) else None
+    return None if found is None else str(found)
+
+
+def requested_calls(span: Span) -> list[tuple[str, dict[str, Any]]]:
+    """Tool calls a model asked for, by id: some tool spans do not repeat the arguments."""
+    asked: list[tuple[Any, Any]] = []
+    messages = decoded(span.attributes.get("gen_ai.output.messages"))
+    for message in messages if isinstance(messages, list) else ():
+        for part in message.get("parts", ()) if isinstance(message, dict) else ():
+            if isinstance(part, dict) and part.get("type") == "tool_call":
+                asked.append((part.get("id"), part.get("arguments")))
+    for key, value in span.attributes.items():
+        if key.startswith("llm.output_messages.") and key.endswith(".tool_call.id"):
+            base = key.removesuffix("id")
+            asked.append((value, span.attributes.get(f"{base}function.arguments")))
+    found = [(str(call_id), decoded(arguments)) for call_id, arguments in asked if call_id]
+    return [(call_id, arguments) for call_id, arguments in found if isinstance(arguments, dict)]
 
 
 def token_count(span: Span, *names: str) -> int | None:
@@ -206,13 +244,24 @@ def message_texts(messages: Any) -> list[str]:
     return found
 
 
-def output_of(span: Span) -> tuple[bool, Any]:
+def last_message(output: Any) -> Any:
+    """The answer in a state that also holds the conversation, the user's own words included."""
+    messages = output.get("messages") if isinstance(output, dict) else None
+    if not isinstance(messages, list) or not messages or not isinstance(messages[-1], dict):
+        return output
+    data = messages[-1].get("data")
+    message = data if isinstance(data, dict) else messages[-1]
+    return message.get("content", output)
+
+
+def output_of(span: Span, mapping: OtelMapping) -> tuple[bool, Any]:
     if "gen_ai.output.messages" in span.attributes:
         texts = message_texts(decoded(span.attributes["gen_ai.output.messages"]))
         text = "\n".join(texts)
         return bool(texts), decoded(text)
-    if "output.value" in span.attributes:
-        return True, decoded(span.attributes["output.value"])
+    for name in (*mapping.output_attributes, *OUTPUT_ATTRIBUTES):
+        if name in span.attributes:
+            return True, last_message(decoded(span.attributes[name]))
     return False, None
 
 
@@ -251,6 +300,20 @@ class Trace:
         self.spans = sorted(spans, key=lambda s: (s.start_ns, s.end_ns))
         self._by_id = {span.span_id: span for span in self.spans}
 
+        self._requested: dict[str, list[dict[str, Any]]] = {}
+        for span in self.spans:
+            for call_id, arguments in requested_calls(span):
+                same = self._requested.setdefault(call_id, [])
+                if arguments not in same:
+                    same.append(arguments)
+
+    def arguments_of(self, span: Span) -> dict[str, Any] | None:
+        recorded = recorded_arguments(span)
+        if recorded is not None:
+            return recorded
+        requested = self._requested.get(call_id_of(span) or "", [])
+        return requested[0] if len(requested) == 1 else None
+
     @property
     def tops(self) -> list[Span]:
         return [s for s in self.spans if s.parent_id is None or s.parent_id not in self._by_id]
@@ -287,11 +350,11 @@ class Trace:
         return [(s, kind) for s, kind in found if kind and not self.is_repeated(s, kind)]
 
 
-def effect_key(tool: str, rule: EffectTool, span: Span) -> str | None:
+def effect_key(trace: Trace, tool: str, rule: EffectTool, span: Span) -> str | None:
     declared = span.attributes.get("motif.effect.id")
     if declared is not None:
         return str(declared)
-    arguments = arguments_of(span)
+    arguments = trace.arguments_of(span)
     if arguments is None or any(name not in arguments for name in rule.key or ()):
         return None
     chosen = arguments if rule.key is None else {name: arguments[name] for name in rule.key}
@@ -310,7 +373,7 @@ def effect_end(rule: EffectTool, span: Span) -> str:
 
 
 def effect_moves(
-    calls: Sequence[Span], effects: Mapping[str, EffectTool]
+    trace: Trace, calls: Sequence[Span], effects: Mapping[str, EffectTool]
 ) -> list[tuple[int, Span, str, str, bool]]:
     moves: list[tuple[int, Span, str, str, bool]] = []
     for span in calls:
@@ -318,7 +381,7 @@ def effect_moves(
         rule = effects.get(tool)
         if rule is None:
             continue
-        key = effect_key(tool, rule, span)
+        key = effect_key(trace, tool, rule, span)
         effect_id = key or f"{tool}@{span.span_id}"
         states = (["authorized"] if rule.idempotent else []) + ["dispatched"]
         moves += [(span.start_ns, span, effect_id, state, key is not None) for state in states]
@@ -332,8 +395,8 @@ def is_denied(span: Span, mapping: OtelMapping) -> bool:
     )
 
 
-def step_of(span: Span, kind: str, denied: bool) -> StepSummary:
-    arguments = arguments_of(span) if kind == "tool" else None
+def step_of(trace: Trace, span: Span, kind: str, denied: bool) -> StepSummary:
+    arguments = trace.arguments_of(span) if kind == "tool" else None
     status = "denied" if denied else "failed" if error_of(span) else "ok"
     return StepSummary(
         type=STEP_TYPE_BY_KIND.get(kind, kind),
@@ -368,7 +431,7 @@ def final_output(trace: Trace, mapping: OtelMapping) -> tuple[bool, Any]:
     models = [span for span, kind in units if kind == "llm"]
     if mapping.output_from_last_model_call or not outer:
         outer = sorted(models, key=lambda s: s.end_ns)[-1:]
-    outputs = [output_of(span) for span in outer]
+    outputs = [output_of(span, mapping) for span in outer]
     if not outputs or not all(observed for observed, _ in outputs):
         return False, None
     return True, outputs[0][1] if len(outputs) == 1 else [value for _, value in outputs]
@@ -414,7 +477,9 @@ def call_events(
         ended = "operation.completed" if reason is None else "operation.failed"
         add(ended, span.end_ns, reason_code=reason, **ids)
     allowed = [span for span in calls if not is_denied(span, mapping)]
-    for at_ns, span, effect_id, state, identified in effect_moves(allowed, mapping.effects or {}):
+    for at_ns, span, effect_id, state, identified in effect_moves(
+        trace, allowed, mapping.effects or {}
+    ):
         attributes = {"effect_id": effect_id}
         if not identified:
             attributes["identity"] = "unobserved"
@@ -452,7 +517,7 @@ def from_trace(trace: Trace, mapping: OtelMapping) -> ExecutionResult:
     if not retrievals or any(documents is None for documents in retrievals):
         unobserved.add("evidence")
     steps = tuple(
-        step_of(span, kind, kind == "tool" and is_denied(span, mapping))
+        step_of(trace, span, kind, kind == "tool" and is_denied(span, mapping))
         for span, kind in units
         if span is not root or kind != "agent"
     )

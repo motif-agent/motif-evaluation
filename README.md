@@ -750,6 +750,7 @@ motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mappi
 
 - `effects`: tools with side effects. `{}` states that no tool has any. `key` lists the arguments that identify one effect (default: all of them). An error leaves the effect `unknown`, except the `failed_errors` that mean it was certainly not applied. Set `idempotent: true` only when the provider applies one key once; a retry after `unknown` is then counted in `uncertain_retry_count` instead of failing.
 - `denied_errors`: error types that mean the call was refused before it ran.
+- `output_attributes`: attributes of the agent span that hold the final answer, when it is not in `gen_ai.output.messages`, `output.value` or `final_result` (Pydantic AI).
 - `output_from_last_model_call: true`: use the last model answer as the output when the agent span records none. Use it only if that text is what the user gets.
 - A span can state the facts itself: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
 
@@ -1008,6 +1009,7 @@ Unknown metric names, LLM metrics without a judge and out-of-range thresholds ra
 <br>
 
 - The motif-agent integration is tested by actually running motif-agent 0.2's and 0.4's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
+- The OpenTelemetry reader is tested on traces that Pydantic AI (GenAI conventions) and LangGraph (OpenInference) wrote while running with scripted models, saved in `tests/data/traces/`. Other frameworks were not tried.
 - The efficiency gate warns by default. Blocking (`mode: gate`) is enabled only after declaring at least three repeated measured runs. No measurement to set thresholds has been done.
 - There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
 - motif-agent and `sqlglot` are in the `dev` dependency group, so the `tests/framework/` tests that need them run in CI. The DeepEval and Ragas tests are skipped unless those extras are installed.

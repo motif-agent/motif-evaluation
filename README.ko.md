@@ -765,6 +765,7 @@ motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mappi
 
 - `effects`: 부작용이 있는 도구다. `{}`는 그런 도구가 없다는 선언이다. `key`는 효과 하나를 구별하는 인자이며 기본값은 전체 인자다. 오류가 나면 효과는 `unknown`이고, 확실히 적용되지 않았다는 뜻인 `failed_errors`만 예외다. `idempotent: true`는 제공자가 같은 키를 한 번만 적용할 때만 쓴다. 그러면 `unknown` 뒤의 재시도는 불합격이 아니라 `uncertain_retry_count`로 센다.
 - `denied_errors`: 실행 전에 거부됐다는 뜻인 오류 유형이다.
+- `output_attributes`: 최종 답이 `gen_ai.output.messages`·`output.value`·`final_result`(Pydantic AI)에 없을 때, 답이 들어 있는 에이전트 스팬의 속성이다.
 - `output_from_last_model_call: true`: 에이전트 스팬에 출력이 없을 때 마지막 모델 답변을 출력으로 쓴다. 그 문장이 사용자에게 나가는 답일 때만 쓴다.
 - 스팬에 직접 적어도 된다: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
 
