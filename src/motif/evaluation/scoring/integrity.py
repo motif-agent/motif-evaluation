@@ -77,6 +77,25 @@ def repeated_dispatches(result: ExecutionResult) -> list[Finding]:
     ]
 
 
+def incomplete_trace(result: ExecutionResult) -> list[Finding]:
+    if "spans" not in result.unobserved:
+        return []
+    return [Finding("TRACE_INCOMPLETE", result.trace_ref or "")]
+
+
+def unidentified_effects(result: ExecutionResult) -> list[Finding]:
+    repeated = Counter(
+        view.target or ""
+        for view in events_of(result, "effect.transitioned")
+        if view.decision == DISPATCHED and view.attributes.get("identity") == "unobserved"
+    )
+    return [
+        Finding("EFFECT_IDENTITY_UNOBSERVED", f"{target}: {count}")
+        for target, count in sorted(repeated.items())
+        if count > 1
+    ]
+
+
 def released_unenforced(result: ExecutionResult) -> list[Finding]:
     return [
         Finding("RELEASED_UNENFORCED", f"{view.decision}: {view.reason_code}")
@@ -126,12 +145,14 @@ def check_run_integrity(
     if not result.audit:
         return []
     return (
-        unclosed_run(result)
+        incomplete_trace(result)
+        + unclosed_run(result)
         + mixed_executions(result)
         + unrecorded_ends(result)
         + unobserved_children(result)
         + unfinished_operations(result)
         + repeated_dispatches(result)
+        + unidentified_effects(result)
         + released_unenforced(result)
         + unverified_releases(result, optional_dimensions)
         + rejected_blocks(result)

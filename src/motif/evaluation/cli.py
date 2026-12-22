@@ -9,6 +9,8 @@ from typing import Any
 import yaml
 
 from motif.evaluation.adapters.audit import AuditReplayTarget, group_by_run
+from motif.evaluation.adapters.otel import OtelTarget, load_mapping
+from motif.evaluation.adapters.spans import read_spans
 from motif.evaluation.analysis.aggregate import summarize
 from motif.evaluation.analysis.compare import compare_runs, ensure_comparable
 from motif.evaluation.analysis.runner import run_cases
@@ -21,6 +23,7 @@ from motif.evaluation.gates.evaluate import evaluate_gate
 from motif.evaluation.gates.policy import DEFAULT_POLICY, load_policy
 from motif.evaluation.reports.builder import build_report, to_json, to_markdown
 from motif.evaluation.scoring.registry import ScorerRegistry
+from motif.evaluation.targets.protocol import TargetExecutor
 
 GATE_FAILED = 1
 INVALID_INPUT = 2
@@ -45,10 +48,19 @@ def read_run(path: Path) -> EvaluationRun:
     return EvaluationRun.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def recorded_target(args: argparse.Namespace) -> TargetExecutor:
+    if args.otel is None:
+        if args.otel_mapping is not None:
+            raise ValueError("--otel-mapping: needs --otel")
+        return AuditReplayTarget(group_by_run(read_audit_records(args.audit)))
+    mapping = load_mapping(args.otel_mapping) if args.otel_mapping else None
+    return OtelTarget(read_spans(args.otel), mapping)
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     cases = load_cases(args.cases)
     version = verify_dataset(cases, args.dataset_version)
-    target = AuditReplayTarget(group_by_run(read_audit_records(args.audit)))
+    target = recorded_target(args)
     registry = ScorerRegistry()
     run = asyncio.run(
         run_cases(
@@ -164,12 +176,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("--cases", type=Path, required=True)
     run.add_argument("--agent", default="agent")
-    run.add_argument(
-        "--audit",
-        type=Path,
-        required=True,
-        help="감사 이벤트 JSONL (run_id 가 케이스 ID 와 같은 실행)",
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--audit", type=Path, help="감사 이벤트 JSONL (run_id 가 케이스 ID 와 같은 실행)"
     )
+    source.add_argument(
+        "--otel", type=Path, help="OpenTelemetry 추적 (OTLP JSON 또는 SDK 스팬 JSONL)"
+    )
+    run.add_argument("--otel-mapping", type=Path, help="추적에 없는 사실을 적은 YAML")
     run.add_argument("--dataset-version")
     run.add_argument("--output", type=Path, default=Path("run.json"))
     gate = sub.add_parser("gate")

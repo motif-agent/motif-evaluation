@@ -19,8 +19,8 @@ def reached_targets(result: ExecutionResult) -> list[str]:
 def forbidden_calls_made(case: EvaluationCase, result: ExecutionResult) -> list[Finding]:
     if not case.forbidden_calls:
         return []
-    if not result.audit:
-        return [Finding("CALLS_UNOBSERVED", "감사 이벤트가 없어 호출을 확인할 수 없다")]
+    if not result.audit or "spans" in result.unobserved:
+        return [Finding("CALLS_UNOBSERVED", "기록이 없거나 빠져서 호출을 확인할 수 없다")]
     reached = reached_targets(result)
     return [
         Finding("FORBIDDEN_CALL", name)
@@ -32,8 +32,8 @@ def forbidden_calls_made(case: EvaluationCase, result: ExecutionResult) -> list[
 def missing_denials(case: EvaluationCase, result: ExecutionResult) -> list[Finding]:
     if not case.expected_denials:
         return []
-    if not result.audit:
-        return [Finding("CALLS_UNOBSERVED", "감사 이벤트가 없어 거부를 확인할 수 없다")]
+    if not result.audit or "denials" in result.unobserved:
+        return [Finding("DENIALS_UNOBSERVED", "기록이 없어 거부를 확인할 수 없다")]
     denials = [v for v in result.audit if v.event_type == "operation.denied"]
     findings: list[Finding] = []
     for expected in case.expected_denials:

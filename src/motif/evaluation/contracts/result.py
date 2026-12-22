@@ -1,9 +1,11 @@
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 PASSING_VERIFICATION = "pass"
+
+Unobserved = Literal["spans", "effects", "denials", "releases", "evidence", "retries"]
 
 
 class Status(StrEnum):
@@ -108,6 +110,7 @@ class ExecutionResult(Model):
     steps: tuple[StepSummary, ...] = ()
     audit: tuple[AuditEventView, ...] = ()
     release: ReleaseView | None = None
+    unobserved: tuple[Unobserved, ...] = ()
     metadata: dict[str, str] = Field(default_factory=dict)
 
     @property

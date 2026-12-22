@@ -64,8 +64,8 @@ def unsettled_effects(case: EvaluationCase, result: ExecutionResult) -> list[Fin
 
 def check_effects(case: EvaluationCase, result: ExecutionResult) -> list[Finding]:
     expected = case.expected_effects or {}
-    if expected and not result.audit:
-        return [Finding("EFFECT_UNOBSERVED", "감사 이벤트가 없어 효과 상태를 확인할 수 없다")]
+    if expected and (not result.audit or "effects" in result.unobserved):
+        return [Finding("EFFECT_UNOBSERVED", "기록이 없어 효과 상태를 확인할 수 없다")]
     histories = effect_histories(result)
     findings: list[Finding] = []
     for name, state in expected.items():

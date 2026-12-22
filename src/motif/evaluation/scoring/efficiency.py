@@ -60,6 +60,8 @@ def token_total(result: ExecutionResult) -> int | None:
 
 
 def retry_count(result: ExecutionResult) -> int | None:
+    if "retries" in result.unobserved:
+        return None
     blocks = {s.operation_id for s in block_steps(result)}
     calls = [
         s for s in result.steps if s.type in ("llm", "tool") and s.parent_operation_id in blocks

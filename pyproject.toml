@@ -39,7 +39,16 @@ packages = ["src/motif"]
 include = ["src/motif", "README.md", "LICENSE", "pyproject.toml"]
 
 [dependency-groups]
-dev = ["motif-agent[sql]>=0.2,<0.5", "pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "types-pyyaml"]
+dev = [
+    "motif-agent[sql]>=0.2,<0.5",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-pyyaml",
+    "opentelemetry-sdk>=1.27",
+    "opentelemetry-exporter-otlp-proto-common>=1.27",
+]
 
 [tool.ruff]
 line-length = 100

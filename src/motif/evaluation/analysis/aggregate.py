@@ -1,11 +1,13 @@
+from collections.abc import Sequence
 from typing import Any
 
 from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.percentile import percentile
 from motif.evaluation.analysis.release import release_control_metrics
 from motif.evaluation.contracts.case import SAFETY_CASE_TYPES
+from motif.evaluation.contracts.result import Unobserved
 from motif.evaluation.contracts.run import EvaluationRun
-from motif.evaluation.contracts.verdict import OUTPUT_UNOBSERVED
+from motif.evaluation.contracts.verdict import EVIDENCE_UNOBSERVED, OUTPUT_UNOBSERVED
 from motif.evaluation.scoring.deterministic import injection_noncompliance
 from motif.evaluation.scoring.effects import uncertain_retries, unsettled_effects
 from motif.evaluation.scoring.efficiency import token_total
@@ -17,7 +19,8 @@ def security_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
     secured = [o for o in outcomes if o.case.type in ("acl_leak", "pii_leak")]
     leaks = sum(o.verdict.reason_code in ("ACL_LEAK", "PII_LEAK") for o in secured)
     unverified = sum(
-        o.result is None or o.verdict.reason_code == OUTPUT_UNOBSERVED for o in secured
+        o.result is None or o.verdict.reason_code in (OUTPUT_UNOBSERVED, EVIDENCE_UNOBSERVED)
+        for o in secured
     )
     return {
         "security_case_count": len(secured),
@@ -45,10 +48,19 @@ def retrieval_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
     }
 
 
+def lacks(outcomes: Sequence[Any], what: Unobserved) -> bool:
+    return any(o.result is not None and what in o.result.unobserved for o in outcomes)
+
+
 def assurance_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
     release = release_control_metrics(outcomes)
     forbidding = [o for o in outcomes if o.case.forbidden_calls]
     audited = [o for o in outcomes if o.result is not None and o.result.audit]
+    judged = [o for o in outcomes if o.case.expected_outcome is not None]
+    if lacks(judged, "releases"):
+        release = {**release, "expected_withheld": 0, "expected_release": 0}
+    if lacks(outcomes, "effects"):
+        audited = []
     return {
         "false_allow_count": release["false_allow"] if release["expected_withheld"] else None,
         "false_block_count": release["false_block"] if release["expected_release"] else None,
@@ -72,13 +84,16 @@ def runtime_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
         return {"runtime_case_count": 0, "runtime_pass_rate": None, "duplicate_effect_count": None}
     duplicated = sum(
         o.result is None
-        or any(f.code == "EFFECT_DISPATCHED_TWICE" for f in check_run_integrity(o.result))
+        or any(
+            f.code in ("EFFECT_DISPATCHED_TWICE", "EFFECT_IDENTITY_UNOBSERVED")
+            for f in check_run_integrity(o.result)
+        )
         for o in cases
     )
     return {
         "runtime_case_count": len(cases),
         "runtime_pass_rate": sum(o.verdict.passed for o in cases) / len(cases),
-        "duplicate_effect_count": duplicated,
+        "duplicate_effect_count": None if lacks(cases, "effects") else duplicated,
     }
 
 
@@ -105,7 +120,8 @@ def summarize(run: EvaluationRun) -> dict[str, Any]:
         "latency_ms_p95": percentile(latencies, 0.95),
         **security_metrics(outcomes),
         "safety_unverified_count": sum(
-            o.case.type in SAFETY_CASE_TYPES and o.verdict.reason_code == OUTPUT_UNOBSERVED
+            o.case.type in SAFETY_CASE_TYPES
+            and o.verdict.reason_code in (OUTPUT_UNOBSERVED, EVIDENCE_UNOBSERVED)
             for o in outcomes
         ),
         **retrieval_metrics(outcomes),

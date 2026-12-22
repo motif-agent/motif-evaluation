@@ -1557,6 +1557,8 @@ ragas = [
 dev = [
     { name = "motif-agent", extra = ["sql"] },
     { name = "mypy" },
+    { name = "opentelemetry-exporter-otlp-proto-common" },
+    { name = "opentelemetry-sdk" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -1578,6 +1580,8 @@ provides-extras = ["agent", "deepeval", "ragas"]
 dev = [
     { name = "motif-agent", extras = ["sql"], specifier = ">=0.2,<0.5" },
     { name = "mypy", specifier = ">=1.11" },
+    { name = "opentelemetry-exporter-otlp-proto-common", specifier = ">=1.27" },
+    { name = "opentelemetry-sdk", specifier = ">=1.27" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.6" },

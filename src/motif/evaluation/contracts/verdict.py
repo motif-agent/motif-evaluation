@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 OUTPUT_UNOBSERVED = "OUTPUT_UNOBSERVED"
+EVIDENCE_UNOBSERVED = "EVIDENCE_UNOBSERVED"
 
 
 class Verdict(BaseModel):
