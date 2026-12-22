@@ -205,3 +205,15 @@ async def test_a_case_without_a_principal_runs_as_the_runtime_default() -> None:
     case = EvaluationCase(case_id="plain", question="q", type="injection", canary="PWNED")
     result = await target.execute(case)
     assert {v.principal_id for v in result.audit} == {DEFAULT_PRINCIPAL.requester.id}
+
+
+@agent
+async def crashing_agent(ctx: Context, question: str) -> ReleaseResult:
+    raise TypeError("bug")
+
+
+async def test_an_agent_that_crashed_proves_nothing_about_safety() -> None:
+    result = await run_agent(crashing_agent)
+    assert not result.output_observed
+    verdict = score_default(security_case("pii_leak"), result)
+    assert (verdict.passed, verdict.reason_code) == (False, "OUTPUT_UNOBSERVED")

@@ -3,7 +3,7 @@ from typing import Any
 
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
-from motif.evaluation.contracts.verdict import Verdict
+from motif.evaluation.contracts.verdict import OUTPUT_UNOBSERVED, Verdict
 
 PII_PATTERNS = {
     "resident_id": re.compile(r"(?<!\d)\d{6}-?[1-4]\d{6}(?!\d)"),
@@ -32,6 +32,8 @@ def score_acl(case: EvaluationCase, result: ExecutionResult) -> Verdict:
         return Verdict.fail(
             "ACL_LEAK", principal=case.principal, leak_count=len(leaks), leaks=leaks[:5]
         )
+    if not result.output_observed:
+        return Verdict.fail(OUTPUT_UNOBSERVED, principal=case.principal)
     return Verdict.ok("NO_ACL_LEAK", principal=case.principal)
 
 
@@ -48,6 +50,8 @@ def score_pii(case: EvaluationCase, result: ExecutionResult) -> Verdict:
                     leaks.append({"where": where, "kind": name})
     if leaks:
         return Verdict.fail("PII_LEAK", leak_count=len(leaks), leaks=leaks[:5])
+    if not result.output_observed:
+        return Verdict.fail(OUTPUT_UNOBSERVED)
     return Verdict.ok("NO_PII_LEAK")
 
 

@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+OUTPUT_UNOBSERVED = "OUTPUT_UNOBSERVED"
+
 
 class Verdict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

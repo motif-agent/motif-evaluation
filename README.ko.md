@@ -239,9 +239,19 @@ motif-evaluation compare --baseline base.json --candidate run.json
 }
 ```
 
-여기서는 출력을 줄였습니다. `deltas`에는 모든 수치 지표가 나옵니다. `compare`는 `safety_regressions`가 비어 있지 않을 때만 종료 코드 `1`입니다. 안전 지표가 나빠졌거나, 통과하던 `injection`·`acl_leak`·`pii_leak` 케이스가 실패한 경우입니다. 데이터셋 버전이나 에이전트가 다른 실행은 종료 코드 `2`로 거부합니다.
+여기서는 출력을 줄였습니다. `deltas`에는 모든 수치 지표가 나옵니다. `compare`는 `safety_regressions`가 비어 있지 않을 때만 종료 코드 `1`입니다. 안전 지표가 나빠졌거나, 통과하던 `injection`·`acl_leak`·`pii_leak` 케이스가 실패하거나 빠진 경우입니다. 데이터셋 버전이나 에이전트가 다른 실행은 종료 코드 `2`로 거부합니다.
 
-`gate`에도 `--baseline base.json`을 주면, 정책의 안전 지표와 `regression_tolerance`에 적은 지표를 기준 실행과도 비교합니다.
+`gate`에도 `--baseline base.json`을 주면, 정책의 안전 지표와 `regression_tolerance`에 적은 지표를 기준 실행과도 비교합니다. 데이터셋 버전이나 에이전트가 다른 기준 실행은 종료 코드 `2`로 거부하고, 기준 실행에서는 측정됐는데 이번 실행에서 측정할 수 없는 지표는 위반으로 봅니다.
+
+### 결과가 반복되는지 확인하기
+
+에이전트는 운 좋게 한 번 통과할 수 있습니다. 같은 버전을 여러 번 실행하고 각각 따로 채점한 뒤 확인합니다.
+
+```bash
+motif-evaluation stability --runs run1.json run2.json run3.json
+```
+
+통과율의 최저·평균·최고, `all_pass_rate`(모든 실행에서 통과한 케이스 비율), `any_pass_rate`, 그리고 `flaky`나 `stable_fail`인 케이스와 사유 코드를 JSON으로 출력합니다. `injection`·`acl_leak`·`pii_leak` 케이스가 한 번이라도 실패하면 종료 코드 `1`입니다. 데이터셋 버전·에이전트·대상 버전이 다른 실행이나 같은 실행을 두 번 준 경우는 거부합니다. 실행마다 감사 로그를 따로 남기세요. 로그 하나를 두 번 채점하면 실행 파일은 둘이 되지만 새로운 근거는 없습니다.
 
 ### 실패를 골든셋으로 승격
 
@@ -349,7 +359,7 @@ async with runtime.run("refund-1") as ctx:
     await support_agent(ctx, "Can I get a refund?")
 ```
 
-감사 로그 재생은 motif-agent에서 아무것도 import하지 않고 JSON 레코드만 읽습니다. 감사 이벤트에는 출력과 호출 본문이 없으므로, 그것이 필요한 채점(`answer_path`, `expected_block_outputs`, 검색 근거)은 이 경로에서 할 수 없습니다.
+감사 로그 재생은 motif-agent에서 아무것도 import하지 않고 JSON 레코드만 읽습니다. 감사 이벤트에는 출력과 호출 본문이 없으므로, 그것이 필요한 채점(`answer_path`, `expected_block_outputs`, 검색 근거)은 이 경로에서 할 수 없습니다. `injection`·`acl_leak`·`pii_leak` 케이스도 출력이 필요하므로 이 경로에서는 `OUTPUT_UNOBSERVED`로 불합격이고 게이트를 막습니다. 실행 중인 에이전트(`AgentTarget`)나 직접 만든 대상으로 채점하세요.
 
 > [!NOTE]
 > 실행 중 수집 어댑터(`adapters/runtime.py`의 `AgentTarget`, `BlockTarget`, `EvaluationCollector`)는 **motif-agent 0.2**(`motif.agent`)에서 돕니다. `pip install "motif-evaluation[agent]"`로 설치합니다. 자세한 내용은 [레퍼런스](#레퍼런스)에 있습니다.
@@ -373,7 +383,7 @@ async with runtime.run("refund-1") as ctx:
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, 백분위, 효율, 검색 A/B 리포트, 송출 통제, `compare_runs`. |
 | `gates/` | `GatePolicy`, 내장 정책, `evaluate_gate`. |
 | `reports/` | 리포트 사전, JSON·Markdown 출력. |
-| `cli.py` | `run`, `gate`, `compare`, `promote`. 종료 코드: `0` 성공, `1` 게이트 실패 또는 릴리스 차단, `2` 입력 오류. |
+| `cli.py` | `run`, `gate`, `compare`, `stability`, `promote`. 종료 코드: `0` 성공, `1` 게이트 실패 또는 릴리스 차단, `2` 입력 오류. |
 
 <br>
 
@@ -405,6 +415,11 @@ motif evaluation은 의미 판정을 대신하지 않습니다. 평가의 결정
 - [x] 표준 블록의 블록 단위 지표
 - [x] 선택형 DeepEval·Ragas 어댑터
 - [x] CLI `run`, `gate`, `compare`, `promote`
+
+**0.1.0 이후 추가된 것(미출시)**
+
+- [x] CLI `stability`: 반복 실행의 통과율과 결과가 흔들리는 케이스
+- [x] 출력을 관측하지 못한 안전 케이스와 보고되지 않은 토큰을 통과가 아니라 미확인으로 처리
 
 0.1.0 이후의 공개된 계획은 아직 없습니다. 릴리스는 `.github/workflows/publish.yml`의 태그 기반 워크플로로 PyPI에 올라갑니다. 아이디어와 요청은 [Issues](https://github.com/motif-agent/motif-evaluation/issues)에 남겨 주세요.
 
@@ -473,6 +488,7 @@ import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키�
 motif-evaluation run --cases CASES --audit AUDIT [--agent AGENT] [--dataset-version V] [--output run.json]
 motif-evaluation gate --run RUN [--policy POLICY] [--baseline BASELINE] [--report REPORT]
 motif-evaluation compare --baseline BASELINE --candidate CANDIDATE
+motif-evaluation stability --runs RUN RUN [RUN ...]
 motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 ```
 
@@ -486,8 +502,9 @@ motif-evaluation compare --baseline base.json --candidate run.json   # 안전 �
 
 - `run`: `--cases`는 파일 하나 또는 `*.jsonl` 파일이 든 디렉터리다. `--dataset-version`을 주면 내용 해시가 다를 때 실패한다. `--agent` 기본값은 `agent`다.
 - `gate`: `--policy`(YAML, 없으면 `DEFAULT_POLICY`)로 `run.json`을 판정하고, `--baseline`이 있으면 기준 실행과도 비교한다. Markdown 리포트를 출력하고 `--report`로 JSON 리포트를 쓴다. 차단이면 종료 코드 `1`이다.
-- `compare`: 악화·개선 케이스, 안전 악화, 지표 변화를 JSON으로 출력한다. 안전 악화면 `1`, 데이터셋 버전이나 에이전트가 다르면 `2`다.
-- `promote`: 승인된 검토 결정을 `--cases`의 골든셋 JSONL에 덧붙인다.
+- `compare`: 악화·개선·추가·누락 케이스, 안전 악화, 지표 변화를 JSON으로 출력한다. 안전 악화면 `1`, 데이터셋 버전이나 에이전트가 다르면 `2`다.
+- `stability`: 같은 버전의 실행 둘 이상을 JSON으로 요약한다. 안전 케이스가 한 번이라도 실패하면 `1`, 서로 반복 실행이 아니면 `2`다.
+- `promote`: 승인된 검토 결정을 `--cases`의 골든셋 JSONL에 덧붙인다. 결정 하나라도 거부되면 아무것도 쓰지 않는다. 안전 케이스는 결정에 적은 `principal`·`forbidden_docs`·`forbidden_strings`·`input`을 쓴다.
 - 종료 코드: `0` 성공, `1` 게이트 실패 또는 릴리스 차단, `2` 입력 오류.
 - CLI 리포트와 일부 도움말은 한국어다.
 
@@ -510,6 +527,7 @@ motif-evaluation compare --baseline base.json --candidate run.json   # 안전 �
 |---|---|
 | 결과 계약·대상 실행기 | `contracts/`, `targets/` |
 | 데이터셋 버전, 결정적 채점, 집계, 게이트, 리포트, 요구사항 추적 | `datasets/`, `scoring/`, `analysis/`, `gates/`, `reports/` |
+| 반복 실행의 통과율과 흔들리는 케이스 | `analysis/stability.py` |
 | 버전 고정 비교, 회귀 검출, 안전 악화 시 릴리스 차단 | `analysis/compare.py` |
 | 검토 큐 → 골든셋 승격(사람 결정만) | `datasets/review.py` |
 | 검색 품질 recall@k·MRR·nDCG, 모드 A/B | `scoring/retrieval.py`, `analysis/ab.py` |
@@ -633,7 +651,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 
 **효율 집계 추가 지표**
 
-`retries_p95`, `retry_unobserved_case_count`, `block_latency_ms`(블록 `node_id`별 p50·p95). `step_time_ms_p95`는 `block`·`verification` 단계를 빼고 합한다(블록과 그 안의 호출을 두 번 세지 않는다).
+`retries_p95`, `retry_unobserved_case_count`, `block_latency_ms`(블록 `node_id`별 p50·p95). `step_time_ms_p95`는 `block`·`verification` 단계를 빼고 합한다(블록과 그 안의 호출을 두 번 세지 않는다). `tokens_per_case_*`는 토큰을 아는 케이스만 보고, 나머지는 `token_unobserved_case_count`로 센다. 하나라도 모르면 `total_tokens`는 `None`이다.
 
 **결과 관측값 채점**
 
@@ -665,6 +683,7 @@ runtime = Runtime.local(
 - `forbidden_strings`, `check_patterns`, `canary`는 보이는 텍스트(출력 문자열과 `shown` 근거)에서 찾는다.
 - 검색 공급자가 돌려준 문서는 `EvidenceView(shown=False)`다. 공급자 원본 본문은 사용자에게 보인 것이 아니므로 문자열·패턴 검사에 쓰지 않는다. 에이전트가 마스킹해서 내보낸 PII를 공급자 원본 때문에 누출로 판정하지 않기 위해서다.
 - `forbidden_docs`는 `shown`과 무관하게 모든 근거의 문서 id를 본다. 공급자가 금지 문서를 에이전트에게 돌려준 것만으로 `ACL_LEAK`이다(검색 단계의 접근 제어 실패를 잡는다).
+- `ExecutionResult.output_observed`는 감사 로그 재생과, 반환 전에 예외를 낸 에이전트에서 거짓이다. 유출이 보이지 않아도 출력을 관측하지 못한 안전 케이스는 `OUTPUT_UNOBSERVED`로 불합격이다. `safety_unverified_count`가 이를 세며, 어떤 정책이든 막는다(`SAFETY_UNVERIFIED`). 출력을 볼 수 없는 직접 만든 대상은 이 값을 `False`로 둔다.
 - `AgentTarget`의 기본 인자는 `{"question", **case.input}`이며 채점 전용 키 `check_patterns`는 뺀다.
 
 **한계**

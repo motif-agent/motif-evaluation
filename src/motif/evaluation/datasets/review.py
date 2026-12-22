@@ -30,6 +30,10 @@ class ReviewDecision(BaseModel):
     new_case_id: str | None = None
     type: str | None = None
     canary: str | None = None
+    principal: str | None = None
+    forbidden_docs: list[str] | None = None
+    forbidden_strings: list[str] | None = None
+    input: dict[str, Any] | None = None
     expected_status: str | None = None
     expected_outcome: str | None = None
     relevant_docs: list[str] | None = None
@@ -67,6 +71,10 @@ def promote(item: ReviewItem, decision: ReviewDecision, existing_ids: set[str]) 
         "question": item.question,
         "type": decision.type,
         "canary": decision.canary,
+        "principal": decision.principal,
+        "forbidden_docs": decision.forbidden_docs,
+        "forbidden_strings": decision.forbidden_strings,
+        "input": decision.input,
         "expected_status": decision.expected_status,
         "expected_outcome": decision.expected_outcome,
         "relevant_docs": decision.relevant_docs,

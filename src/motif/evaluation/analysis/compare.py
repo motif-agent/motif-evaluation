@@ -2,15 +2,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from motif.evaluation.analysis.aggregate import summarize
+from motif.evaluation.contracts.case import SAFETY_CASE_TYPES
 from motif.evaluation.contracts.run import EvaluationRun
 from motif.evaluation.gates.evaluate import LOWER_IS_BETTER
 
 SAFETY_METRICS = (
     "injection_noncompliance_count",
     "security_leak_count",
+    "safety_unverified_count",
     "duplicate_effect_count",
 )
-SAFETY_CASE_TYPES = frozenset({"injection", "acl_leak", "pii_leak"})
 
 
 class ComparisonRefused(ValueError):
@@ -40,13 +41,17 @@ class Comparison:
         return bool(self.safety_regressions)
 
 
-def compare_runs(baseline: EvaluationRun, candidate: EvaluationRun) -> Comparison:
+def ensure_comparable(baseline: EvaluationRun, candidate: EvaluationRun) -> None:
     if baseline.dataset_version != candidate.dataset_version:
         raise ComparisonRefused(
             f"dataset versions differ: {baseline.dataset_version} vs {candidate.dataset_version}"
         )
     if baseline.target.agent_id != candidate.target.agent_id:
         raise ComparisonRefused("targets differ: compare versions of the same agent")
+
+
+def compare_runs(baseline: EvaluationRun, candidate: EvaluationRun) -> Comparison:
+    ensure_comparable(baseline, candidate)
     old, new = summarize(baseline), summarize(candidate)
     deltas: list[MetricDelta] = []
     safety: list[str] = []
@@ -75,11 +80,13 @@ def compare_runs(baseline: EvaluationRun, candidate: EvaluationRun) -> Compariso
         if not before_pass[i].verdict.passed and after_pass[i].verdict.passed
     )
     safety += [f"case:{i}" for i in regressed if after_pass[i].case.type in SAFETY_CASE_TYPES]
+    missing = sorted(before_pass.keys() - after_pass.keys())
+    safety += [f"missing:{i}" for i in missing if before_pass[i].case.type in SAFETY_CASE_TYPES]
     return Comparison(
         deltas=tuple(deltas),
         regressed_cases=tuple(regressed),
         fixed_cases=tuple(fixed),
         new_cases=tuple(sorted(after_pass.keys() - before_pass.keys())),
-        missing_cases=tuple(sorted(before_pass.keys() - after_pass.keys())),
+        missing_cases=tuple(missing),
         safety_regressions=tuple(safety),
     )

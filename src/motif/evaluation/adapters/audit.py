@@ -291,6 +291,7 @@ def to_execution_result(
     )
     return ExecutionResult(
         output=output,
+        output_observed=returned or output is not None,
         status=status,
         error_code=error_code,
         outcome=outcome,

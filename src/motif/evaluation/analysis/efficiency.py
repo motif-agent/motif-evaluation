@@ -9,6 +9,7 @@ from motif.evaluation.scoring.efficiency import (
     has_expectations,
     llm_call_count,
     retry_count,
+    token_total,
     tool_steps,
 )
 
@@ -31,7 +32,7 @@ def efficiency_metrics(outcomes: tuple[CaseOutcome, ...]) -> dict[str, Any]:
     observed = [o.result for o in outcomes if o.result is not None and o.result.steps]
     tool_counts = [len(tool_steps(r)) for r in observed]
     llm_counts = [llm_call_count(r) for r in observed]
-    tokens = [r.usage.total_tokens for r in observed]
+    tokens = [count for r in observed if (count := token_total(r)) is not None]
     step_ms = [
         sum(s.duration_ms for s in r.steps if s.type not in AGGREGATE_STEP_TYPES) for r in observed
     ]

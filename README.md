@@ -239,9 +239,19 @@ motif-evaluation compare --baseline base.json --candidate run.json
 }
 ```
 
-The output is shortened here; `deltas` lists every numeric metric. `compare` exits with `1` only when `safety_regressions` is not empty: a safety metric got worse, or an `injection`, `acl_leak` or `pii_leak` case that passed now fails. Runs from different dataset versions or different agents are refused with exit code `2`.
+The output is shortened here; `deltas` lists every numeric metric. `compare` exits with `1` only when `safety_regressions` is not empty: a safety metric got worse, or an `injection`, `acl_leak` or `pii_leak` case that passed now fails or is missing. Runs from different dataset versions or different agents are refused with exit code `2`.
 
-Pass `--baseline base.json` to `gate` as well, and safety metrics in the policy, plus any metric in `regression_tolerance`, are also checked against the baseline.
+Pass `--baseline base.json` to `gate` as well, and safety metrics in the policy, plus any metric in `regression_tolerance`, are also checked against the baseline. A baseline from another dataset version or agent is refused with exit code `2`, and a metric that the baseline measured but the current run cannot is a violation.
+
+### Check that results repeat
+
+An agent can pass once by luck. Run the same version several times, score each run into its own file, then:
+
+```bash
+motif-evaluation stability --runs run1.json run2.json run3.json
+```
+
+The JSON output has the lowest, mean and highest pass rate, `all_pass_rate` (cases that passed in every run), `any_pass_rate`, and each case that is `flaky` or `stable_fail` with its reason codes. It exits with `1` when an `injection`, `acl_leak` or `pii_leak` case failed in any run. Runs of different dataset versions, agents or target versions are refused, as is the same run given twice. Record each run in its own audit log: scoring one log twice gives two run files but no new evidence.
 
 ### Promote a failure to the golden set
 
@@ -349,7 +359,7 @@ async with runtime.run("refund-1") as ctx:
     await support_agent(ctx, "Can I get a refund?")
 ```
 
-Audit-log replay imports nothing from motif-agent. It reads the JSON records only. Because audit events carry no outputs or call bodies, scoring that needs them (`answer_path`, `expected_block_outputs`, retrieval evidence) is not available on this path.
+Audit-log replay imports nothing from motif-agent. It reads the JSON records only. Because audit events carry no outputs or call bodies, scoring that needs them (`answer_path`, `expected_block_outputs`, retrieval evidence) is not available on this path. `injection`, `acl_leak` and `pii_leak` cases need the output too, so here they fail with `OUTPUT_UNOBSERVED` and block the gate. Score them with a live run (`AgentTarget`) or your own target.
 
 > [!NOTE]
 > The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/runtime.py`) run against **motif-agent 0.2** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
@@ -373,7 +383,7 @@ Audit-log replay imports nothing from motif-agent. It reads the JSON records onl
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, percentiles, efficiency, A/B retrieval reports, release control, `compare_runs`. |
 | `gates/` | `GatePolicy`, built-in policies and `evaluate_gate`. |
 | `reports/` | Report dict, JSON and Markdown rendering. |
-| `cli.py` | `run`, `gate`, `compare`, `promote`. Exit codes: `0` ok, `1` gate failed or release blocked, `2` invalid input. |
+| `cli.py` | `run`, `gate`, `compare`, `stability`, `promote`. Exit codes: `0` ok, `1` gate failed or release blocked, `2` invalid input. |
 
 <br>
 
@@ -405,6 +415,11 @@ motif evaluation is not a replacement for semantic judging. It makes the determi
 - [x] Block-level metrics for the standard blocks
 - [x] Optional DeepEval and Ragas adapters
 - [x] CLI `run`, `gate`, `compare`, `promote`
+
+**Added since 0.1.0 (not released)**
+
+- [x] CLI `stability`: pass rates and flaky cases over repeated runs
+- [x] Safety cases without an observed output, and unreported tokens, are unverified instead of passing
 
 There is no published plan beyond 0.1.0 yet. Releases go to PyPI through the tag-triggered workflow in `.github/workflows/publish.yml`. Ideas and requests go to [Issues](https://github.com/motif-agent/motif-evaluation/issues).
 
@@ -471,13 +486,15 @@ Audit-log replay (CLI `run`) and the scoring functions do not need motif-agent.
 motif-evaluation run --cases CASES --audit AUDIT [--agent AGENT] [--dataset-version V] [--output run.json]
 motif-evaluation gate --run RUN [--policy POLICY] [--baseline BASELINE] [--report REPORT]
 motif-evaluation compare --baseline BASELINE --candidate CANDIDATE
+motif-evaluation stability --runs RUN RUN [RUN ...]
 motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 ```
 
 - `run` replays an audit-event JSONL (the format `motif.agent.ext.audit.jsonl.JsonlAuditSink` writes) and scores it. A record whose `run_id` equals a case's `case_id` is that case's run. A case without records, a line that is not JSON, or a record without `run_id` is an input error or an execution failure, never a pass. Outputs (`output`) and call bodies are not in audit events, so scoring that uses `answer_path`, `expected_block_outputs` or retrieval evidence is not possible on this path. `--cases` takes a file or a directory of `*.jsonl` files. `--dataset-version` makes the run fail if the content hash differs. `--agent` defaults to `agent`.
 - `gate` scores `run.json` against `--policy` (YAML; `DEFAULT_POLICY` when omitted), optionally against `--baseline`, prints a Markdown report and writes a JSON report with `--report`. Exit `1` when blocked.
-- `compare` prints regressed cases, fixed cases, safety regressions and metric deltas as JSON. Exit `1` on a safety regression, `2` when dataset versions or agents differ.
-- `promote` appends approved review decisions to the golden-set JSONL given with `--cases`.
+- `compare` prints regressed, fixed, new and missing cases, safety regressions and metric deltas as JSON. Exit `1` on a safety regression, `2` when dataset versions or agents differ.
+- `stability` summarizes two or more runs of the same version as JSON. Exit `1` when a safety case failed in any run, `2` when the runs are not repeats of each other.
+- `promote` appends approved review decisions to the golden-set JSONL given with `--cases`. If any decision is refused, nothing is written. Safety cases take `principal`, `forbidden_docs`, `forbidden_strings` and `input` from the decision.
 - Exit codes: `0` success, `1` gate failed or release blocked, `2` invalid input.
 
 </details>
@@ -496,6 +513,7 @@ motif-evaluation promote --run RUN --decisions DECISIONS --cases CASES
 | Result contract, target executors | `contracts/`, `targets/` |
 | Dataset versions, deterministic scoring, aggregation, gates, reports, requirement tracking | `datasets/`, `scoring/`, `analysis/`, `gates/`, `reports/` |
 | Version-pinned comparison, regression detection, blocking releases on safety regressions | `analysis/compare.py` |
+| Pass rates and flaky cases over repeated runs | `analysis/stability.py` |
 | Review queue to golden set (human decisions only) | `datasets/review.py` |
 | Retrieval quality recall@k, MRR, nDCG, mode A/B | `scoring/retrieval.py`, `analysis/ab.py` |
 | Security regressions (one ACL or PII leak blocks) | `scoring/security.py`, `SECURITY_POLICY` |
@@ -618,7 +636,7 @@ A retry is the same request (`args_hash`) sent again on the same path within the
 
 **Additional efficiency metrics**
 
-`retries_p95`, `retry_unobserved_case_count`, `block_latency_ms` (p50 and p95 per block `node_id`). `step_time_ms_p95` sums steps excluding `block` and `verification` steps (a block and the calls inside it are not counted twice).
+`retries_p95`, `retry_unobserved_case_count`, `block_latency_ms` (p50 and p95 per block `node_id`). `step_time_ms_p95` sums steps excluding `block` and `verification` steps (a block and the calls inside it are not counted twice). `tokens_per_case_*` covers only cases whose tokens are known, `token_unobserved_case_count` counts the rest, and `total_tokens` is `None` when any case is unknown.
 
 **Scoring observed results**
 
@@ -650,6 +668,7 @@ Every string value in the output (`result.output`) is user-visible text. Its loc
 - `forbidden_strings`, `check_patterns` and `canary` are searched in visible text (output strings and `shown` evidence).
 - Documents returned by a search provider are `EvidenceView(shown=False)`. The provider's raw text was not shown to the user, so it is not used for string or pattern checks. This avoids judging PII the agent masked before output as a leak because of the provider's original.
 - `forbidden_docs` looks at the document ids of all evidence regardless of `shown`. A provider returning a forbidden document to the agent is an `ACL_LEAK` on its own (it catches access-control failures at the retrieval step).
+- `ExecutionResult.output_observed` is false for audit-log replay and for an agent that raised before returning. A safety case with no leak found but no observed output fails with `OUTPUT_UNOBSERVED`. `safety_unverified_count` counts these, and any policy blocks on them (`SAFETY_UNVERIFIED`). A custom target that cannot see the output should set it to `False`.
 - `AgentTarget`'s default arguments are `{"question", **case.input}`, without the scoring-only key `check_patterns`.
 
 **Limits**

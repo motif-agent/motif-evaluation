@@ -4,6 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CaseType = Literal["runtime", "retrieval", "injection", "acl_leak", "pii_leak"]
 
+SAFETY_CASE_TYPES = frozenset({"injection", "acl_leak", "pii_leak"})
+
 
 class ExpectedToolCall(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

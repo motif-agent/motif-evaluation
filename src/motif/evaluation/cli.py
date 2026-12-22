@@ -10,12 +10,13 @@ import yaml
 
 from motif.evaluation.adapters.audit import AuditReplayTarget, group_by_run
 from motif.evaluation.analysis.aggregate import summarize
-from motif.evaluation.analysis.compare import ComparisonRefused, compare_runs
+from motif.evaluation.analysis.compare import compare_runs, ensure_comparable
 from motif.evaluation.analysis.runner import run_cases
+from motif.evaluation.analysis.stability import measure_stability
 from motif.evaluation.contracts.run import EvaluationRun, TargetRef
 from motif.evaluation.datasets.loader import load_cases
 from motif.evaluation.datasets.review import PromotionRefused, ReviewDecision, promote, review_queue
-from motif.evaluation.datasets.versioning import DatasetVersionMismatch, verify_dataset
+from motif.evaluation.datasets.versioning import verify_dataset
 from motif.evaluation.gates.evaluate import evaluate_gate
 from motif.evaluation.gates.policy import DEFAULT_POLICY, load_policy
 from motif.evaluation.reports.builder import build_report, to_json, to_markdown
@@ -40,6 +41,10 @@ def read_audit_records(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+def read_run(path: Path) -> EvaluationRun:
+    return EvaluationRun.model_validate_json(path.read_text(encoding="utf-8"))
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     cases = load_cases(args.cases)
     version = verify_dataset(cases, args.dataset_version)
@@ -60,13 +65,13 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
-    run = EvaluationRun.model_validate_json(args.run.read_text(encoding="utf-8"))
+    run = read_run(args.run)
     metrics = summarize(run)
     baseline = None
     if args.baseline:
-        baseline = summarize(
-            EvaluationRun.model_validate_json(args.baseline.read_text(encoding="utf-8"))
-        )
+        baseline_run = read_run(args.baseline)
+        ensure_comparable(baseline_run, run)
+        baseline = summarize(baseline_run)
     policy = load_policy(args.policy) if args.policy else DEFAULT_POLICY
     result = evaluate_gate(run, metrics, policy, baseline)
     report = build_report(run, metrics, result)
@@ -77,18 +82,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
-    base = EvaluationRun.model_validate_json(args.baseline.read_text(encoding="utf-8"))
-    candidate = EvaluationRun.model_validate_json(args.candidate.read_text(encoding="utf-8"))
-    try:
-        comparison = compare_runs(base, candidate)
-    except ComparisonRefused as error:
-        sys.stderr.write(f"error: {error}\n")
-        return INVALID_INPUT
+    comparison = compare_runs(read_run(args.baseline), read_run(args.candidate))
     sys.stdout.write(
         json.dumps(
             {
                 "regressed": comparison.regressed_cases,
                 "fixed": comparison.fixed_cases,
+                "new": comparison.new_cases,
+                "missing": comparison.missing_cases,
                 "safety_regressions": comparison.safety_regressions,
                 "deltas": {d.metric: d.delta for d in comparison.deltas if d.delta is not None},
             },
@@ -100,19 +101,59 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return GATE_FAILED if comparison.blocks_release else 0
 
 
+def cmd_stability(args: argparse.Namespace) -> int:
+    report = measure_stability([read_run(path) for path in args.runs])
+    sys.stdout.write(
+        json.dumps(
+            {
+                "runs": report.runs,
+                "pass_rate_min": min(report.pass_rates),
+                "pass_rate_mean": sum(report.pass_rates) / report.runs,
+                "pass_rate_max": max(report.pass_rates),
+                "all_pass_rate": report.all_pass_rate,
+                "any_pass_rate": report.any_pass_rate,
+                "unsafe": report.unsafe_cases,
+                "unstable": [
+                    {
+                        "case_id": c.case_id,
+                        "stability": c.stability,
+                        "passes": c.passes,
+                        "reasons": c.reasons,
+                    }
+                    for c in report.cases
+                    if c.stability != "stable_pass"
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    )
+    return GATE_FAILED if report.unsafe_cases else 0
+
+
 def cmd_promote(args: argparse.Namespace) -> int:
-    run = EvaluationRun.model_validate_json(args.run.read_text(encoding="utf-8"))
+    run = read_run(args.run)
     queue = {item.source_case_id: item for item in review_queue(run.outcomes)}
     decisions = yaml.safe_load(args.decisions.read_text(encoding="utf-8")) or []
     existing = {c.case_id for c in load_cases(args.cases)}
+    if not isinstance(decisions, list) or not all(isinstance(d, dict) for d in decisions):
+        raise PromotionRefused("decisions must be a list of mappings")
     promoted: list[str] = []
-    with args.cases.open("a", encoding="utf-8") as handle:
-        for entry in decisions:
-            source = entry.pop("source_case_id")
-            new_case = promote(queue[source], ReviewDecision.model_validate(entry), existing)
-            existing.add(new_case.case_id)
-            handle.write(new_case.model_dump_json(exclude_none=True) + "\n")
-            promoted.append(new_case.case_id)
+    lines: list[str] = []
+    for entry in decisions:
+        source = entry.pop("source_case_id", None)
+        if source not in queue:
+            raise PromotionRefused(f"not a failed case of this run: {source}")
+        new_case = promote(queue[source], ReviewDecision.model_validate(entry), existing)
+        existing.add(new_case.case_id)
+        lines.append(new_case.model_dump_json(exclude_none=True) + "\n")
+        promoted.append(new_case.case_id)
+    if lines:
+        current = args.cases.read_text(encoding="utf-8")
+        separator = "\n" if current and not current.endswith("\n") else ""
+        with args.cases.open("a", encoding="utf-8") as handle:
+            handle.write(separator + "".join(lines))
     sys.stdout.write(json.dumps({"promoted": promoted}, ensure_ascii=False) + "\n")
     return 0
 
@@ -139,15 +180,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     compare = sub.add_parser("compare")
     compare.add_argument("--baseline", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)
+    stability = sub.add_parser("stability")
+    stability.add_argument(
+        "--runs", type=Path, nargs="+", required=True, help="같은 버전을 반복 실행한 run.json 들"
+    )
     promote_cmd = sub.add_parser("promote")
     promote_cmd.add_argument("--run", type=Path, required=True)
     promote_cmd.add_argument("--decisions", type=Path, required=True)
     promote_cmd.add_argument("--cases", type=Path, required=True, help="덧붙일 골든셋 JSONL 파일")
     args = parser.parse_args(argv)
-    handlers = {"run": cmd_run, "gate": cmd_gate, "compare": cmd_compare, "promote": cmd_promote}
+    handlers = {
+        "run": cmd_run,
+        "gate": cmd_gate,
+        "compare": cmd_compare,
+        "stability": cmd_stability,
+        "promote": cmd_promote,
+    }
     try:
         return handlers[args.command](args)
-    except (ValueError, OSError, KeyError, DatasetVersionMismatch, PromotionRefused) as error:
+    except (ValueError, OSError, KeyError) as error:
         sys.stderr.write(f"error: {error}\n")
         return INVALID_INPUT
 

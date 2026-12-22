@@ -96,6 +96,7 @@ class ValidationView(Model):
 
 class ExecutionResult(Model):
     output: Any = None
+    output_observed: bool = True
     status: Status = Status.SUCCEEDED
     error_code: str | None = None
     usage: Usage = Usage()

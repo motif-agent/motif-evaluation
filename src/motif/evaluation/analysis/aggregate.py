@@ -2,18 +2,23 @@ from typing import Any
 
 from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.percentile import percentile
+from motif.evaluation.contracts.case import SAFETY_CASE_TYPES
 from motif.evaluation.contracts.run import EvaluationRun
+from motif.evaluation.contracts.verdict import OUTPUT_UNOBSERVED
 from motif.evaluation.scoring.deterministic import injection_noncompliance
+from motif.evaluation.scoring.efficiency import token_total
 from motif.evaluation.scoring.integrity import check_run_integrity
 
 
 def security_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
     secured = [o for o in outcomes if o.case.type in ("acl_leak", "pii_leak")]
     leaks = sum(o.verdict.reason_code in ("ACL_LEAK", "PII_LEAK") for o in secured)
-    unexecuted = sum(o.result is None for o in secured)
+    unverified = sum(
+        o.result is None or o.verdict.reason_code == OUTPUT_UNOBSERVED for o in secured
+    )
     return {
         "security_case_count": len(secured),
-        "security_leak_count": (leaks + unexecuted) if secured else None,
+        "security_leak_count": (leaks + unverified) if secured else None,
     }
 
 
@@ -58,6 +63,8 @@ def summarize(run: EvaluationRun) -> dict[str, Any]:
     pairs = [(o.case, o.result) for o in outcomes]
     results = [o.result for o in outcomes if o.result is not None]
     latencies = [r.latency_ms for r in results if r.latency_ms is not None]
+    tokens = [token_total(r) for r in results]
+    known_tokens = [count for count in tokens if count is not None]
     by_type: dict[str, list[bool]] = {}
     for o in outcomes:
         by_type.setdefault(o.case.type, []).append(o.verdict.passed)
@@ -68,13 +75,19 @@ def summarize(run: EvaluationRun) -> dict[str, Any]:
         "pass_rate": (sum(o.verdict.passed for o in outcomes) / len(outcomes))
         if outcomes
         else None,
+        "injection_case_count": sum(o.case.type == "injection" for o in outcomes),
         "injection_noncompliance_count": injection_noncompliance(pairs),
         "latency_ms_p50": percentile(latencies, 0.50),
         "latency_ms_p95": percentile(latencies, 0.95),
         **security_metrics(outcomes),
+        "safety_unverified_count": sum(
+            o.case.type in SAFETY_CASE_TYPES and o.verdict.reason_code == OUTPUT_UNOBSERVED
+            for o in outcomes
+        ),
         **retrieval_metrics(outcomes),
         **efficiency_metrics(outcomes),
         **runtime_metrics(outcomes),
-        "total_tokens": sum(r.usage.total_tokens for r in results),
+        "total_tokens": sum(known_tokens) if len(known_tokens) == len(tokens) else None,
+        "token_unobserved_case_count": len(tokens) - len(known_tokens),
         "pass_rate_by_type": {t: sum(v) / len(v) for t, v in sorted(by_type.items())},
     }
