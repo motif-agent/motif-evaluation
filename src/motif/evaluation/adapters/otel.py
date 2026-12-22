@@ -1,6 +1,6 @@
-import ast
-import json
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,14 @@ from motif.evaluation.adapters.audit import (
     run_with_children,
     to_execution_result,
     usage_of,
+)
+from motif.evaluation.adapters.dialects import (
+    answer_in,
+    as_arguments,
+    decoded,
+    is_schema,
+    standardized,
+    text_of,
 )
 from motif.evaluation.adapters.spans import Span, timestamp_of
 from motif.evaluation.contracts.case import EvaluationCase
@@ -65,6 +73,7 @@ KIND_BY_OPENINFERENCE = {
     "RETRIEVER": "retrieval",
 }
 OUTPUT_ATTRIBUTES = ("output.value", "final_result")
+NAME_SEPARATORS = ("__", "-", ".", ":", "/")
 SETTLED_STATES = frozenset({"confirmed", "failed", "human_review"})
 VERDICT_BY_LABEL = {"pass": True, "passed": True, "fail": False, "failed": False}
 STEP_TYPE_BY_KIND = {"agent": "delegation", "retrieval": "retrieval"}
@@ -96,19 +105,12 @@ class OtelMapping(BaseModel):
     denied_errors: tuple[str, ...] = ()
     output_attributes: tuple[str, ...] = ()
     output_from_last_model_call: bool = False
+    tool_calls_always_traced: bool = False
+    no_effect: tuple[str, ...] = ()
 
 
 def load_mapping(path: Path) -> OtelMapping:
     return OtelMapping.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
-
-
-def decoded(value: Any) -> Any:
-    if not isinstance(value, str):
-        return value
-    try:
-        return json.loads(value)
-    except ValueError:
-        return value
 
 
 def motif_record(kind: str, at_ns: int, attributes: Mapping[str, Any]) -> dict[str, Any]:
@@ -177,20 +179,11 @@ def name_of(span: Span, kind: str) -> str:
     return next((str(span.attributes[n]) for n in names if n in span.attributes), span.name)
 
 
-def python_literal(text: str) -> Any:
-    """LangChain records tool input as the text of a Python dict, not as JSON."""
-    try:
-        return ast.literal_eval(text)
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
-        return None
-
-
 def recorded_arguments(span: Span) -> dict[str, Any] | None:
-    for name in ("gen_ai.tool.call.arguments", "tool.parameters", "input.value"):
-        value = decoded(span.attributes.get(name))
-        if isinstance(value, str):
-            value = python_literal(value)
-        if isinstance(value, dict):
+    for name in ("gen_ai.tool.call.arguments", "input.value", "tool.parameters"):
+        value = as_arguments(span.attributes.get(name))
+        # Why: "tool.parameters" is the schema of the tool in most instrumentations.
+        if value is not None and not (name == "tool.parameters" and is_schema(value)):
             return value
     return None
 
@@ -204,20 +197,57 @@ def call_id_of(span: Span) -> str | None:
     return None if found is None else str(found)
 
 
-def requested_calls(span: Span) -> list[tuple[str, dict[str, Any]]]:
-    """Tool calls a model asked for, by id: some tool spans do not repeat the arguments."""
-    asked: list[tuple[Any, Any]] = []
+@dataclass(frozen=True)
+class Request:
+    tool: str
+    call_id: str | None
+    arguments: dict[str, Any] | None
+
+
+def flattened_messages(span: Span) -> dict[int, dict[str, Any]]:
+    found: dict[int, dict[str, Any]] = {}
+    for key, value in span.attributes.items():
+        prefix, _, rest = key.partition("llm.output_messages.")
+        index, _, name = rest.partition(".message.")
+        if not prefix and index.isdigit():
+            found.setdefault(int(index), {})[name] = value
+    return found
+
+
+def requests_in(span: Span) -> list[Request]:
+    """The tool calls a model asked for."""
+    asked: list[tuple[Any, Any, Any]] = []
     messages = decoded(span.attributes.get("gen_ai.output.messages"))
     for message in messages if isinstance(messages, list) else ():
-        for part in message.get("parts", ()) if isinstance(message, dict) else ():
-            if isinstance(part, dict) and part.get("type") == "tool_call":
-                asked.append((part.get("id"), part.get("arguments")))
-    for key, value in span.attributes.items():
-        if key.startswith("llm.output_messages.") and key.endswith(".tool_call.id"):
-            base = key.removesuffix("id")
-            asked.append((value, span.attributes.get(f"{base}function.arguments")))
-    found = [(str(call_id), decoded(arguments)) for call_id, arguments in asked if call_id]
-    return [(call_id, arguments) for call_id, arguments in found if isinstance(arguments, dict)]
+        if not isinstance(message, dict):
+            continue
+        content = message.get("parts", message.get("content"))
+        for part in content if isinstance(content, list) else ():
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "tool_call":
+                asked.append((part.get("name"), part.get("id"), part.get("arguments")))
+            elif isinstance(part.get("tool_call"), dict):
+                call = part["tool_call"]
+                asked.append((call.get("tool_name"), call.get("id"), call.get("arguments")))
+        for call in message.get("tool_calls") or ():
+            function = call.get("function") if isinstance(call, dict) else None
+            if isinstance(function, dict):
+                asked.append((function.get("name"), call.get("id"), function.get("arguments")))
+    for flat in flattened_messages(span).values():
+        for key, name in flat.items():
+            base = key.removesuffix("function.name")
+            if key.startswith("tool_calls.") and base != key:
+                asked.append((name, flat.get(f"{base}id"), flat.get(f"{base}function.arguments")))
+    return [
+        Request(str(name), str(call_id) if call_id else None, as_arguments(arguments))
+        for name, call_id, arguments in asked
+        if name
+    ]
+
+
+def says_what_it_asked(span: Span) -> bool:
+    return "gen_ai.output.messages" in span.attributes or bool(flattened_messages(span))
 
 
 def token_count(span: Span, *names: str) -> int | None:
@@ -235,33 +265,30 @@ def error_of(span: Span) -> str | None:
     return next((str(name) for name in raised if name), "error")
 
 
-def message_texts(messages: Any) -> list[str]:
-    found: list[str] = []
-    for message in messages if isinstance(messages, list) else ():
-        for part in message.get("parts", ()) if isinstance(message, dict) else ():
-            if isinstance(part, dict) and part.get("type") == "text":
-                found.append(str(part.get("content", "")))
-    return found
-
-
-def last_message(output: Any) -> Any:
-    """The answer in a state that also holds the conversation, the user's own words included."""
-    messages = output.get("messages") if isinstance(output, dict) else None
-    if not isinstance(messages, list) or not messages or not isinstance(messages[-1], dict):
-        return output
-    data = messages[-1].get("data")
-    message = data if isinstance(data, dict) else messages[-1]
-    return message.get("content", output)
+def messages_text(span: Span) -> str | None:
+    listed = decoded(span.attributes.get("gen_ai.output.messages"))
+    messages = listed if isinstance(listed, list) else []
+    if not messages:
+        for _, flat in sorted(flattened_messages(span).items()):
+            words = [
+                str(v) for k, v in flat.items() if k == "content" or k.endswith("content.text")
+            ]
+            words += [str(v) for k, v in flat.items() if k.startswith("content.")]
+            messages.append({"content": "\n".join(dict.fromkeys(words)) or None})
+    texts = [text for text in map(text_of, messages) if text is not None]
+    return "\n".join(texts) if texts else None
 
 
 def output_of(span: Span, mapping: OtelMapping) -> tuple[bool, Any]:
-    if "gen_ai.output.messages" in span.attributes:
-        texts = message_texts(decoded(span.attributes["gen_ai.output.messages"]))
-        text = "\n".join(texts)
-        return bool(texts), decoded(text)
-    for name in (*mapping.output_attributes, *OUTPUT_ATTRIBUTES):
+    for name in mapping.output_attributes:
         if name in span.attributes:
-            return True, last_message(decoded(span.attributes[name]))
+            return answer_in(decoded(span.attributes[name]))
+    if "gen_ai.output.messages" in span.attributes or kind_of(span) == "llm":
+        text = messages_text(span)
+        return text is not None, decoded(text)
+    for name in OUTPUT_ATTRIBUTES:
+        if name in span.attributes:
+            return answer_in(decoded(span.attributes[name]))
     return False, None
 
 
@@ -300,19 +327,19 @@ class Trace:
         self.spans = sorted(spans, key=lambda s: (s.start_ns, s.end_ns))
         self._by_id = {span.span_id: span for span in self.spans}
 
-        self._requested: dict[str, list[dict[str, Any]]] = {}
+        self.requests: list[Request] = []
         for span in self.spans:
-            for call_id, arguments in requested_calls(span):
-                same = self._requested.setdefault(call_id, [])
-                if arguments not in same:
-                    same.append(arguments)
+            for request in requests_in(span):
+                if request.call_id is None or request not in self.requests:
+                    self.requests.append(request)
 
     def arguments_of(self, span: Span) -> dict[str, Any] | None:
         recorded = recorded_arguments(span)
         if recorded is not None:
             return recorded
-        requested = self._requested.get(call_id_of(span) or "", [])
-        return requested[0] if len(requested) == 1 else None
+        call_id = call_id_of(span)
+        same = [r.arguments for r in self.requests if r.call_id == call_id and r.arguments]
+        return same[0] if call_id and len(same) == 1 else None
 
     @property
     def tops(self) -> list[Span]:
@@ -334,20 +361,65 @@ class Trace:
             yield parent
             parent = self._by_id.get(parent.parent_id or "")
 
+    def outer_unit(self, span: Span) -> Span | None:
+        return next((a for a in self.ancestors(span) if kind_of(a) is not None), None)
+
     def is_repeated(self, span: Span, kind: str) -> bool:
         """The same call seen by two instrumentations, one inside the other."""
         if kind not in ("llm", "tool"):
             return False
-        outer = next((a for a in self.ancestors(span) if kind_of(a) is not None), None)
+        if kind == "tool" and span.attributes.get("mcp.method.name") == "tools/call":
+            return any(self.is_same_mcp_call(span, other) for other in self.spans)
+        outer = self.outer_unit(span)
         return (
             outer is not None
             and kind_of(outer) == kind
             and (kind == "llm" or name_of(outer, kind) == name_of(span, kind))
         )
 
+    def is_same_mcp_call(self, span: Span, other: Span) -> bool:
+        return (
+            "mcp.method.name" not in other.attributes
+            and kind_of(other) == "tool"
+            and name_of(other, "tool").endswith(f"__{name_of(span, 'tool')}")
+            and other.start_ns <= span.end_ns
+            and span.start_ns <= other.end_ns
+        )
+
     def units(self) -> list[tuple[Span, str]]:
         found = [(span, kind_of(span)) for span in self.spans]
         return [(s, kind) for s, kind in found if kind and not self.is_repeated(s, kind)]
+
+
+def untraced_calls(trace: Trace, calls: Sequence[Span], mapping: OtelMapping) -> tuple[str, ...]:
+    """Tools a model asked for more often than a span shows; they may have run all the same."""
+    if mapping.tool_calls_always_traced:
+        return ()
+    ran = Counter(name_of(span, "tool") for span in calls)
+    asked = Counter(
+        name for name, _ in {(r.tool, r.call_id or f"#{i}") for i, r in enumerate(trace.requests)}
+    )
+    return tuple(sorted(name for name, count in asked.items() if count > ran[name]))
+
+
+def shows_tool_calls(trace: Trace, calls: Sequence[Span], mapping: OtelMapping) -> bool:
+    """False when a trace without tool spans cannot tell that no tool ran."""
+    if calls or mapping.tool_calls_always_traced:
+        return True
+    models = [span for span, kind in trace.units() if kind == "llm"]
+    return bool(models) and all(says_what_it_asked(span) for span in models)
+
+
+def misnamed_effects(trace: Trace, calls: Sequence[Span], mapping: OtelMapping) -> bool:
+    """Whether a tool looks like a declared effect under a longer name, as in Shop-refund."""
+    known = {*(mapping.effects or {}), *mapping.no_effect}
+    seen = {name_of(span, "tool") for span in calls} | {r.tool for r in trace.requests}
+    return any(
+        name.endswith(f"{mark}{effect}")
+        for name in seen - known
+        for effect in mapping.effects or {}
+        for mark in NAME_SEPARATORS
+    )
 
 
 def effect_key(trace: Trace, tool: str, rule: EffectTool, span: Span) -> str | None:
@@ -431,6 +503,15 @@ def final_output(trace: Trace, mapping: OtelMapping) -> tuple[bool, Any]:
     models = [span for span, kind in units if kind == "llm"]
     if mapping.output_from_last_model_call or not outer:
         outer = sorted(models, key=lambda s: s.end_ns)[-1:]
+    while len(outer) == 1 and not output_of(outer[0], mapping)[0]:
+        inner = [
+            span
+            for span, kind in units
+            if kind in ("agent", "block") and trace.outer_unit(span) is outer[0]
+        ]
+        if len(inner) != 1:
+            break
+        outer = inner
     outputs = [output_of(span, mapping) for span in outer]
     if not outputs or not all(observed for observed, _ in outputs):
         return False, None
@@ -510,9 +591,20 @@ def from_trace(trace: Trace, mapping: OtelMapping) -> ExecutionResult:
     unobserved: set[Unobserved] = {"releases", "retries"}
     if not trace.is_complete:
         unobserved.add("spans")
-    if mapping.effects is None:
+    untraced = untraced_calls(trace, calls, mapping)
+    shown = shows_tool_calls(trace, calls, mapping)
+    effects = mapping.effects or {}
+    if not shown:
+        unobserved.add("tool_calls")
+    if (
+        mapping.effects is None
+        or not shown
+        or any(name in effects for name in untraced)
+        or misnamed_effects(trace, calls, mapping)
+    ):
         unobserved.add("effects")
-    if not any(is_denied(span, mapping) for span in calls) and not mapping.denied_errors:
+    denied = any(is_denied(span, mapping) for span in calls)
+    if not shown or not (denied or mapping.denied_errors):
         unobserved.add("denials")
     if not retrievals or any(documents is None for documents in retrievals):
         unobserved.add("evidence")
@@ -536,6 +628,7 @@ def from_trace(trace: Trace, mapping: OtelMapping) -> ExecutionResult:
         validation=evaluations_in(trace),
         audit=call_events(trace, calls, mapping),
         unobserved=tuple(sorted(unobserved)),
+        untraced_calls=untraced,
         metadata={"source": "otel"},
     )
 
@@ -554,7 +647,7 @@ class OtelTarget:
         self._mapping = mapping or OtelMapping()
         by_trace: dict[str, list[Span]] = {}
         for span in spans:
-            by_trace.setdefault(span.trace_id, []).append(span)
+            by_trace.setdefault(span.trace_id, []).append(standardized(span))
         self._traces: dict[str, list[Trace]] = {}
         self._incomplete_runs: set[str] = set()
         recorded: list[Span] = []

@@ -377,7 +377,7 @@ async with runtime.run("refund-1") as ctx:
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. 다른 모든 부분이 함께 쓰는 모양입니다. |
 | `targets/` | `TargetExecutor`: `async execute(case)` 메서드 하나. |
-| `adapters/` | 감사 이벤트 변환(`audit.py`), motif-agent 실행 수집(`runtime.py`, `motif.agent`를 import하는 유일한 파일), OpenTelemetry 추적(`spans.py`, `otel.py`), DeepEval·Ragas 어댑터. |
+| `adapters/` | 감사 이벤트 변환(`audit.py`), motif-agent 실행 수집(`runtime.py`, `motif.agent`를 import하는 유일한 파일), OpenTelemetry 추적(`spans.py`, `otel.py`, 프레임워크별 이름은 `dialects.py`), DeepEval·Ragas 어댑터. |
 | `suites/` | 결함과 원장이 있는 모의 제공자를 상대로 에이전트를 돌리는 표준 스위트. |
 | `datasets/` | JSONL 읽기, 내용 해시 버전, 검토 큐와 승격. |
 | `scoring/` | 결정적 판정, 실행 무결성, 보안, 검색, 효율, 블록 출력, 블록 지표, 패키지 지표, 채점기 등록. |
@@ -747,6 +747,42 @@ runtime = Runtime.local(
 
 추적에 없는 것은 0이 아니라 미관측이다. 지표는 비고, 그것이 필요한 케이스는 불합격이며, 그것을 요구하는 게이트는 막는다. motif-agent 스팬은 감사 이벤트로 되돌려 채점하며, 감사 로그와 판정이 같은지 시험으로 확인한다.
 
+**확인한 프레임워크.** 모델 응답만 정해 두고 프레임워크를 실제로 실행했다. 정상 환불과 시간 초과를 한 번씩 돌렸고, 그 추적을 회귀 시험으로 쓴다(`tests/data/traces/`).
+
+| 프레임워크 | 계측 | 도구 호출 | 최종 답 | 비고 |
+|---|---|:---:|---|---|
+| AG2 1.4.4 | built in | 예 | `output_from_last_model_call` 필요 |  |
+| Agno 3.3.5 | openinference-instrumentation-agno 1.2.9 | 예 | 예 |  |
+| Anthropic SDK 2.24.0 | openinference-instrumentation-anthropic 3.4.3 | **아니오** | 예 |  |
+| AutoGen 0.7.5 | built in | 예, 인자 없음 | 기록 없음 |  |
+| BeeAI 0.1.87 | openinference-instrumentation-beeai 0.1.43 | 예 | 예 |  |
+| Claude Agent SDK 0.2.202 | openinference-instrumentation-claude-agent-sdk 0.1.36 | 예 | 예 | 도구 이름이 `mcp__shop__refund`로 남음 |
+| CrewAI 1.15.54 | openinference-instrumentation-crewai 1.1.34 | 예 | 예 |  |
+| CrewAI 1.15.54 | opentelemetry-instrumentation-crewai 0.64.2 | **아니오** | 예 |  |
+| DSPy 3.5.1 | openinference-instrumentation-dspy 0.1.62 | 예 | 예 |  |
+| Google ADK 2.17.1 | built in | 예 | `output_from_last_model_call` 필요 | 내용 기록을 켜야 함(`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY`) |
+| Google ADK 1.40.0 | built in | 예 | `output_from_last_model_call` 필요 |  |
+| Google ADK 2.17.1 | openinference-instrumentation-google-adk 1.1.13 | 예 | 예 |  |
+| Haystack 3.6.0 | opentelemetry-haystack 2.0.0 | 예 | 예 |  |
+| Haystack 3.6.0 | openinference-instrumentation-haystack 0.1.60 | **아니오** | 예 |  |
+| LangChain / LangGraph 1.7.1 | openinference-instrumentation-langchain 0.1.94 | 예 | 예 |  |
+| LangChain / LangGraph 1.7.1 | opentelemetry-instrumentation-langchain 0.64.2 | 예 | 예 |  |
+| LlamaIndex 0.14.26 | openinference-instrumentation-llama-index 4.7.15 | 예 | `output_from_last_model_call` 필요 |  |
+| LlamaIndex 0.14.26 | opentelemetry-instrumentation-llamaindex 0.64.2 | 예 | 기록 없음 |  |
+| Mastra 1.91.0 (TypeScript) | @mastra/otel-exporter 1.7.1 | 예 | `output_from_last_model_call` 필요 |  |
+| Microsoft Agent Framework 1.29.0 | built in | 예 | 예 |  |
+| OpenAI Agents 0.25.0 (TypeScript) | @arizeai/openinference-instrumentation-openai-agents 0.4.4 | 예 | 예 |  |
+| OpenAI Agents 0.29.0 | openinference-instrumentation-openai-agents 2.9.4 | 예 | `output_from_last_model_call` 필요 |  |
+| OpenAI Agents 0.29.0 | opentelemetry-instrumentation-openai-agents 0.64.2 | 예 | `output_from_last_model_call` 필요 |  |
+| OpenAI SDK 3.74.1 | opentelemetry-instrumentation-openai-v2 2.3b0 | **아니오** | 기록 없음 |  |
+| Pydantic AI 2.83.0 | built in | 예 | 예 |  |
+| Semantic Kernel 1.48.0 | built in | 예 | 예 | 도구 이름이 `P-refund`로 남음 |
+| smolagents 1.26.1 | openinference-instrumentation-smolagents 0.1.57 | 예 | 예 |  |
+| Strands Agents 1.70.0 | built in | 예 | 예 |  |
+| Vercel AI SDK 7.1.18 (TypeScript) | @ai-sdk/otel 1.0.209 | 예 | 예 |  |
+
+도구 호출이 남지 않는 조합에서는 `expected_effects`·`forbidden_calls`·`expected_tool_calls`가 미관측으로 실패한다. 다른 계측을 쓰거나 도구를 `execute_tool` 스팬으로 감싼다. 답이 기록되지 않으면 안전 케이스를 채점할 수 없다.
+
 **매핑.** 추적은 도구가 실패했다는 것만 알려 주고 환불이 됐는지는 알려 주지 않는다. 무언가를 바꾸는 도구를 적는다.
 
 ```yaml
@@ -767,6 +803,8 @@ motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mappi
 - `denied_errors`: 실행 전에 거부됐다는 뜻인 오류 유형이다.
 - `output_attributes`: 최종 답이 `gen_ai.output.messages`·`output.value`·`final_result`(Pydantic AI)에 없을 때, 답이 들어 있는 에이전트 스팬의 속성이다.
 - `output_from_last_model_call: true`: 에이전트 스팬에 출력이 없을 때 마지막 모델 답변을 출력으로 쓴다. 그 문장이 사용자에게 나가는 답일 때만 쓴다.
+- 도구 이름은 추적에 남은 이름으로 적는다. 적어 둔 효과가 더 긴 이름으로 보이면(`refund`인데 `Shop-refund`) 효과 누락이 아니라 미관측으로 처리한다. 그 도구를 `effects`에 적고, 아무것도 바꾸지 않는 도구면 `no_effect`에 적는다.
+- `tool_calls_always_traced: true`: 실행된 도구는 반드시 스팬을 남긴다는 선언이다. 선언하지 않으면, 모델이 요청했는데 스팬이 없는 호출과 도구 스팬도 모델 출력도 없는 추적은 미관측이다.
 - 스팬에 직접 적어도 된다: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
 
 부작용이 있는 도구를 두 번 불렀는데 인자 기록이 없으면 `EFFECT_IDENTITY_UNOBSERVED`로 불합격이다. 부모 스팬이 없거나 속성이 버려졌으면 `TRACE_INCOMPLETE`다. 말단 스팬이 빠진 것은 흔적이 없으므로 평가 실행에서는 샘플링을 끈다. 합격·불합격 라벨이 있는 `gen_ai.evaluation.result` 스팬 이벤트는 검증 결과가 된다. 로그는 읽지 않는다.
@@ -1025,7 +1063,7 @@ outcomes += await ragas_block_outcomes(outcome, judge=judge, contexts_path="inpu
 <br>
 
 - motif-agent 연동은 motif-agent 0.2와 0.4의 표준 블록·검증기·효과 호출·`Runtime.development`를 스크립트 모델로 실제 실행해 시험한다. 실제 LLM으로는 돌리지 않았다.
-- OpenTelemetry 입력은 Pydantic AI(GenAI 규약)와 LangGraph(OpenInference)를 스크립트 모델로 실행해 얻은 추적으로 시험한다(`tests/data/traces/`). 다른 프레임워크는 시험하지 않았다.
+- OpenTelemetry 입력은 프레임워크·SDK 21종을 계측 조합 29개로, 정해 둔 모델 응답으로 실행해 얻은 추적으로 시험한다(`tests/data/traces/`). 도구가 예외를 내지 않고 오류를 일반 글로 돌려주면 추적에서는 성공으로 보인다.
 - 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
 - 검색 A/B의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
 - motif-agent와 `sqlglot`은 `dev` 의존성 그룹에 있어 이를 쓰는 `tests/framework/` 시험은 CI에서 돈다. DeepEval·Ragas 시험은 그 extra를 설치하지 않으면 건너뛴다.

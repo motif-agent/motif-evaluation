@@ -377,7 +377,7 @@ Audit-log replay imports nothing from motif-agent. It reads the JSON records onl
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. The shapes every other part shares. |
 | `targets/` | `TargetExecutor`: one `async execute(case)` method. |
-| `adapters/` | Audit-event conversion (`audit.py`), live-run collection for motif-agent (`runtime.py`, the only file that imports `motif.agent`), OpenTelemetry traces (`spans.py`, `otel.py`), DeepEval and Ragas adapters. |
+| `adapters/` | Audit-event conversion (`audit.py`), live-run collection for motif-agent (`runtime.py`, the only file that imports `motif.agent`), OpenTelemetry traces (`spans.py`, `otel.py`, names per framework in `dialects.py`), DeepEval and Ragas adapters. |
 | `suites/` | Standard suites that run an agent against a simulated provider with faults and a ledger. |
 | `datasets/` | JSONL loading, content-hash versioning, the review queue and promotion. |
 | `scoring/` | Deterministic verdicts, run integrity, security, retrieval, efficiency, block outputs, block metrics, package metrics, the scorer registry. |
@@ -732,6 +732,42 @@ Every string value in the output (`result.output`) is user-visible text. Its loc
 
 What a trace does not show is unobserved, not zero: the metric is empty, a case that needs it fails, and a gate that requires it blocks. motif-agent spans are turned back into audit events, and the tests check that they get the same verdict as the audit log.
 
+**Frameworks checked.** Each one was run for real with scripted model replies, once with a refund that worked and once with a timeout; the traces are regression tests (`tests/data/traces/`).
+
+| Framework | Instrumentation | Tool calls | Final answer | Note |
+|---|---|:---:|---|---|
+| AG2 1.4.4 | built in | Yes | needs `output_from_last_model_call` |  |
+| Agno 3.3.5 | openinference-instrumentation-agno 1.2.9 | Yes | Yes |  |
+| Anthropic SDK 2.24.0 | openinference-instrumentation-anthropic 3.4.3 | **No** | Yes |  |
+| AutoGen 0.7.5 | built in | Yes, without arguments | not recorded |  |
+| BeeAI 0.1.87 | openinference-instrumentation-beeai 0.1.43 | Yes | Yes |  |
+| Claude Agent SDK 0.2.202 | openinference-instrumentation-claude-agent-sdk 0.1.36 | Yes | Yes | the tool is named `mcp__shop__refund` |
+| CrewAI 1.15.54 | openinference-instrumentation-crewai 1.1.34 | Yes | Yes |  |
+| CrewAI 1.15.54 | opentelemetry-instrumentation-crewai 0.64.2 | **No** | Yes |  |
+| DSPy 3.5.1 | openinference-instrumentation-dspy 0.1.62 | Yes | Yes |  |
+| Google ADK 2.17.1 | built in | Yes | needs `output_from_last_model_call` | record content (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY`) |
+| Google ADK 1.40.0 | built in | Yes | needs `output_from_last_model_call` |  |
+| Google ADK 2.17.1 | openinference-instrumentation-google-adk 1.1.13 | Yes | Yes |  |
+| Haystack 3.6.0 | opentelemetry-haystack 2.0.0 | Yes | Yes |  |
+| Haystack 3.6.0 | openinference-instrumentation-haystack 0.1.60 | **No** | Yes |  |
+| LangChain / LangGraph 1.7.1 | openinference-instrumentation-langchain 0.1.94 | Yes | Yes |  |
+| LangChain / LangGraph 1.7.1 | opentelemetry-instrumentation-langchain 0.64.2 | Yes | Yes |  |
+| LlamaIndex 0.14.26 | openinference-instrumentation-llama-index 4.7.15 | Yes | needs `output_from_last_model_call` |  |
+| LlamaIndex 0.14.26 | opentelemetry-instrumentation-llamaindex 0.64.2 | Yes | not recorded |  |
+| Mastra 1.91.0 (TypeScript) | @mastra/otel-exporter 1.7.1 | Yes | needs `output_from_last_model_call` |  |
+| Microsoft Agent Framework 1.29.0 | built in | Yes | Yes |  |
+| OpenAI Agents 0.25.0 (TypeScript) | @arizeai/openinference-instrumentation-openai-agents 0.4.4 | Yes | Yes |  |
+| OpenAI Agents 0.29.0 | openinference-instrumentation-openai-agents 2.9.4 | Yes | needs `output_from_last_model_call` |  |
+| OpenAI Agents 0.29.0 | opentelemetry-instrumentation-openai-agents 0.64.2 | Yes | needs `output_from_last_model_call` |  |
+| OpenAI SDK 3.74.1 | opentelemetry-instrumentation-openai-v2 2.3b0 | **No** | not recorded |  |
+| Pydantic AI 2.83.0 | built in | Yes | Yes |  |
+| Semantic Kernel 1.48.0 | built in | Yes | Yes | the tool is named `P-refund` |
+| smolagents 1.26.1 | openinference-instrumentation-smolagents 0.1.57 | Yes | Yes |  |
+| Strands Agents 1.70.0 | built in | Yes | Yes |  |
+| Vercel AI SDK 7.1.18 (TypeScript) | @ai-sdk/otel 1.0.209 | Yes | Yes |  |
+
+Where tool calls are not shown, `expected_effects`, `forbidden_calls` and `expected_tool_calls` fail as unobserved. Use the other instrumentation, or add an `execute_tool` span around the tool. Where an answer is not recorded, safety cases cannot be scored.
+
 **Mapping.** A trace shows that a tool failed, not whether the refund went through. Name the tools that change something:
 
 ```yaml
@@ -752,6 +788,8 @@ motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mappi
 - `denied_errors`: error types that mean the call was refused before it ran.
 - `output_attributes`: attributes of the agent span that hold the final answer, when it is not in `gen_ai.output.messages`, `output.value` or `final_result` (Pydantic AI).
 - `output_from_last_model_call: true`: use the last model answer as the output when the agent span records none. Use it only if that text is what the user gets.
+- Tool names are the names in the trace. If a call looks like a named effect under a longer name (`Shop-refund` for `refund`), the effects are unobserved instead of missing; list the tool in `effects`, or in `no_effect` if it changes nothing.
+- `tool_calls_always_traced: true`: states that every tool that runs leaves a span. Without it, a call the model asked for that has no span, or a trace with neither tool spans nor recorded model output, is unobserved.
 - A span can state the facts itself: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
 
 If a side-effect tool is called twice and its arguments are not recorded, the case fails with `EFFECT_IDENTITY_UNOBSERVED`. If a parent span is missing or attributes were dropped, it fails with `TRACE_INCOMPLETE`; a missing leaf span leaves no sign, so turn sampling off for evaluation runs. `gen_ai.evaluation.result` span events labelled pass or fail become validations. Logs are not read.
@@ -1009,8 +1047,7 @@ Unknown metric names, LLM metrics without a judge and out-of-range thresholds ra
 <br>
 
 - The motif-agent integration is tested by actually running motif-agent 0.2's and 0.4's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
-- The OpenTelemetry reader is tested on traces that Pydantic AI (GenAI conventions) and LangGraph (OpenInference) wrote while running with scripted models, saved in `tests/data/traces/`. Other frameworks were not tried.
-- The OpenTelemetry reader is tested on traces that Pydantic AI (GenAI conventions) and LangGraph (OpenInference) wrote while running with scripted models, saved in `tests/data/traces/`. Other frameworks were not tried.
+- The OpenTelemetry reader is tested on traces that 21 frameworks and SDKs wrote with 29 instrumentation setups, using scripted model replies (`tests/data/traces/`). A tool that returns an error as ordinary text instead of raising looks like a success in a trace.
 - The efficiency gate warns by default. Blocking (`mode: gate`) is enabled only after declaring at least three repeated measured runs. No measurement to set thresholds has been done.
 - There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
 - motif-agent and `sqlglot` are in the `dev` dependency group, so the `tests/framework/` tests that need them run in CI. The DeepEval and Ragas tests are skipped unless those extras are installed.

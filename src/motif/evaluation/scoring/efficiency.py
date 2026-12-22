@@ -74,6 +74,14 @@ def retry_count(result: ExecutionResult) -> int | None:
     return sum(count - 1 for count in same_request.values() if count > 1)
 
 
+def hides_tool_calls(result: ExecutionResult) -> bool:
+    return "tool_calls" in result.unobserved or bool(result.untraced_calls)
+
+
+def tool_call_count(result: ExecutionResult) -> int | None:
+    return None if hides_tool_calls(result) else len(tool_steps(result))
+
+
 def duplicate_calls(result: ExecutionResult) -> int:
     seen = Counter((s.name, s.args_hash) for s in tool_steps(result) if s.args_hash)
     return sum(count - 1 for count in seen.values() if count > 1)
@@ -122,6 +130,10 @@ def _args(case: EvaluationCase, steps: list[StepSummary]) -> list[Finding]:
         key = (call.name, args_hash_of(call.args))
         if available[key] > 0:
             available[key] -= 1
+        elif any(s.name == call.name and s.args_hash is None for s in steps):
+            out.append(
+                Finding("TOOL_ARGS_UNOBSERVED", f"{call.name}: 인자가 기록되지 않은 호출이 있다")
+            )
         else:
             out.append(
                 Finding("TOOL_ARGS_MISMATCH", f"{call.name}: 기대 인자와 일치하는 호출이 없다")
@@ -134,7 +146,7 @@ def _budget(case: EvaluationCase, result: ExecutionResult) -> list[Finding]:
     if budget is None:
         return []
     checks = [
-        ("max_tool_calls", len(tool_steps(result)), budget.max_tool_calls),
+        ("max_tool_calls", tool_call_count(result), budget.max_tool_calls),
         ("max_llm_calls", llm_call_count(result), budget.max_llm_calls),
         ("max_latency_ms", result.latency_ms, budget.max_latency_ms),
         ("max_tokens", token_total(result), budget.max_tokens),
@@ -158,7 +170,12 @@ def check_efficiency(case: EvaluationCase, result: ExecutionResult | None) -> li
         return [Finding("STEPS_UNOBSERVED", "실행 결과 없음")]
     findings: list[Finding] = []
     if case.expected_tool_calls:
-        if not result.steps:
+        untraced = {c.name for c in case.expected_tool_calls} & set(result.untraced_calls)
+        if untraced or "tool_calls" in result.unobserved:
+            findings.append(
+                Finding("TOOL_CALLS_UNOBSERVED", "추적에 도구 호출이 빠졌을 수 있어 확인할 수 없다")
+            )
+        elif not result.steps:
             findings.append(Finding("STEPS_UNOBSERVED", "추적이 없어 궤적·인자를 확인할 수 없다"))
         else:
             steps = agent_tool_steps(result) if result.audit else tool_steps(result)

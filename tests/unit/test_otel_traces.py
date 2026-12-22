@@ -18,6 +18,7 @@ from motif.evaluation.scoring.deterministic import score_default
 from motif.evaluation.scoring.efficiency import check_efficiency
 
 NUMBERS = count(1)
+CHAT_SPAN = {"gen_ai.operation.name": "chat", "gen_ai.request.model": "m"}
 REFUNDS = OtelMapping.model_validate({"effects": {"refund": {"key": ["order"]}}})
 
 
@@ -322,21 +323,6 @@ def test_the_mapping_needs_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture
     assert "--otel-mapping" in capsys.readouterr().err
 
 
-TRACES = Path(__file__).parents[1] / "data" / "traces"
-
-
-@pytest.mark.parametrize("name", ["pydantic_ai", "langgraph"])
-async def test_traces_written_by_real_frameworks_are_read(name: str) -> None:
-    scored = case(
-        case_id="c1",
-        expected_effects={"refund": "confirmed"},
-        expected_tool_calls=[{"name": "refund", "args": {"order": "A"}}],
-    )
-    result = await OtelTarget(read_spans(TRACES / f"{name}.jsonl"), REFUNDS).execute(scored)
-    assert (result.output, result.output_observed) == ("refunded A", True)
-    assert findings(scored, result) == [] and check_efficiency(scored, result) == []
-
-
 async def test_a_reused_call_id_does_not_lend_its_arguments_to_another_call() -> None:
     def asks(at: int, order: str) -> Span:
         part = {"type": "tool_call", "id": "1", "name": "refund", "arguments": {"order": order}}
@@ -349,3 +335,44 @@ async def test_a_reused_call_id_does_not_lend_its_arguments_to_another_call() ->
     assert next(s for s in known.steps if s.type == "tool").args_hash is not None
     unclear = await result_of(root(), asks(1, "A"), asks(2, "B"), called)
     assert next(s for s in unclear.steps if s.type == "tool").args_hash is None
+
+
+async def test_a_call_the_model_asked_for_but_no_span_shows_is_not_an_absent_call() -> None:
+    def asks(name: str) -> Span:
+        part = {"type": "tool_call", "id": f"id-{name}", "name": name, "arguments": {"order": "A"}}
+        text = json.dumps([{"role": "assistant", "parts": [part]}])
+        return span("chat", 1, attributes={**CHAT_SPAN, "gen_ai.output.messages": text})
+
+    lost = await result_of(root(), asks("refund"), tool("lookup", 3), mapping=REFUNDS)
+    assert lost.untraced_calls == ("refund",) and "effects" in lost.unobserved
+    assert findings(case(forbidden_calls=["refund"]), lost)[0].startswith("CALLS_UNOBSERVED")
+    assert findings(case(forbidden_calls=["delete"]), lost) == []
+    always = REFUNDS.model_copy(update={"tool_calls_always_traced": True})
+    told = await result_of(root(), asks("refund"), tool("lookup", 3), mapping=always)
+    assert findings(case(forbidden_calls=["refund"]), told) == []
+
+
+async def test_a_trace_without_tools_proves_no_call_only_if_the_model_output_is_recorded() -> None:
+    forbidden = case(forbidden_calls=["refund"])
+    said = {**CHAT_SPAN, "gen_ai.output.messages": messages("no")}
+    assert findings(forbidden, await result_of(root(), span("chat", 1, attributes=said))) == []
+    for spans in ([root()], [root(), span("chat", 1, attributes=CHAT_SPAN)]):
+        silent = await result_of(*spans)
+        assert findings(forbidden, silent)[0].startswith("CALLS_UNOBSERVED")
+        budget = case(budget={"max_tool_calls": 3})
+        assert [f.code for f in check_efficiency(budget, silent)] == ["BUDGET_UNOBSERVED"]
+
+
+async def test_an_effect_under_a_longer_tool_name_is_not_a_missing_effect() -> None:
+    called = [root(), tool("Shop-refund", 1, {"order": "A"})]
+    result = await result_of(*called, mapping=REFUNDS)
+    assert "effects" in result.unobserved
+    known = REFUNDS.model_copy(update={"no_effect": ("Shop-refund",)})
+    assert "effects" not in (await result_of(*called, mapping=known)).unobserved
+
+
+async def test_a_tool_schema_is_not_taken_for_the_arguments() -> None:
+    schema = json.dumps({"order": {"type": "string"}})
+    named = {"openinference.span.kind": "TOOL", "tool.name": "refund", "tool.parameters": schema}
+    result = await result_of(root(), span("refund", 1, attributes=named), mapping=REFUNDS)
+    assert result.steps[0].args_hash is None

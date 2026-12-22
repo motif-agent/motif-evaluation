@@ -7,6 +7,7 @@ from motif.evaluation.scoring.efficiency import (
     check_efficiency,
     duplicate_calls,
     has_expectations,
+    hides_tool_calls,
     llm_call_count,
     retry_count,
     token_total,
@@ -30,7 +31,8 @@ def block_latency_ms(observed: list[ExecutionResult]) -> dict[str, dict[str, int
 
 def efficiency_metrics(outcomes: tuple[CaseOutcome, ...]) -> dict[str, Any]:
     observed = [o.result for o in outcomes if o.result is not None and o.result.steps]
-    tool_counts = [len(tool_steps(r)) for r in observed]
+    counted = [r for r in observed if not hides_tool_calls(r)]
+    tool_counts = [len(tool_steps(r)) for r in counted]
     llm_counts = [llm_call_count(r) for r in observed]
     tokens = [count for r in observed if (count := token_total(r)) is not None]
     step_ms = [
@@ -54,7 +56,7 @@ def efficiency_metrics(outcomes: tuple[CaseOutcome, ...]) -> dict[str, Any]:
         "retries_p95": percentile(known_retries, 0.95),
         "retry_unobserved_case_count": len(retries) - len(known_retries),
         "block_latency_ms": block_latency_ms(observed),
-        "duplicate_call_rate": (sum(duplicate_calls(r) for r in observed) / total_tools)
+        "duplicate_call_rate": (sum(duplicate_calls(r) for r in counted) / total_tools)
         if total_tools
         else None,
     }
