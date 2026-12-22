@@ -1010,6 +1010,7 @@ Unknown metric names, LLM metrics without a judge and out-of-range thresholds ra
 
 - The motif-agent integration is tested by actually running motif-agent 0.2's and 0.4's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
 - The OpenTelemetry reader is tested on traces that Pydantic AI (GenAI conventions) and LangGraph (OpenInference) wrote while running with scripted models, saved in `tests/data/traces/`. Other frameworks were not tried.
+- The OpenTelemetry reader is tested on traces that Pydantic AI (GenAI conventions) and LangGraph (OpenInference) wrote while running with scripted models, saved in `tests/data/traces/`. Other frameworks were not tried.
 - The efficiency gate warns by default. Blocking (`mode: gate`) is enabled only after declaring at least three repeated measured runs. No measurement to set thresholds has been done.
 - There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
 - motif-agent and `sqlglot` are in the `dev` dependency group, so the `tests/framework/` tests that need them run in CI. The DeepEval and Ragas tests are skipped unless those extras are installed.

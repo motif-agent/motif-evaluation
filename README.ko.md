@@ -1025,6 +1025,7 @@ outcomes += await ragas_block_outcomes(outcome, judge=judge, contexts_path="inpu
 <br>
 
 - motif-agent 연동은 motif-agent 0.2와 0.4의 표준 블록·검증기·효과 호출·`Runtime.development`를 스크립트 모델로 실제 실행해 시험한다. 실제 LLM으로는 돌리지 않았다.
+- OpenTelemetry 입력은 Pydantic AI(GenAI 규약)와 LangGraph(OpenInference)를 스크립트 모델로 실행해 얻은 추적으로 시험한다(`tests/data/traces/`). 다른 프레임워크는 시험하지 않았다.
 - 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
 - 검색 A/B의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
 - motif-agent와 `sqlglot`은 `dev` 의존성 그룹에 있어 이를 쓰는 `tests/framework/` 시험은 CI에서 돈다. DeepEval·Ragas 시험은 그 extra를 설치하지 않으면 건너뛴다.
