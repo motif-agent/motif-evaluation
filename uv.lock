@@ -1566,7 +1566,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "deepeval", marker = "extra == 'deepeval'", specifier = ">=4" },
-    { name = "motif-agent", extras = ["sql"], marker = "extra == 'agent'", specifier = ">=0.2,<0.3" },
+    { name = "motif-agent", extras = ["sql"], marker = "extra == 'agent'", specifier = ">=0.2,<0.5" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ragas", marker = "extra == 'ragas'", specifier = ">=0.4" },
@@ -1576,7 +1576,7 @@ provides-extras = ["agent", "deepeval", "ragas"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "motif-agent", extras = ["sql"], specifier = ">=0.2,<0.3" },
+    { name = "motif-agent", extras = ["sql"], specifier = ">=0.2,<0.5" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.24" },

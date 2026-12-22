@@ -6,13 +6,11 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
-from motif.agent.blocks.classify import Label, classify, classify_batch
+from agent_names import classify_batch, link_entity, mask_pii, resolve_date
+from motif.agent.blocks.classify import Label, classify
 from motif.agent.blocks.extract import EntityType, extract
-from motif.agent.blocks.link_entity import link_entity
-from motif.agent.blocks.mask_pii import mask_pii
 from motif.agent.blocks.repository.master import MasterProvider, MasterQuery
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
-from motif.agent.blocks.resolve_date import resolve_date
 from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
 from motif.evaluation.adapters.runtime import BlockTarget, EvaluationCollector
@@ -181,7 +179,7 @@ async def test_resolve_date_with_a_scripted_wrong_model_date_scores_exactly() ->
 async def test_mask_pii_misses_an_uncovered_number_and_reports_the_leak() -> None:
     target = target_of(mask_pii, {})
     caught = "연락처 010-1234-5678"
-    missed = "여권 M12345678"
+    missed = "사번 AB-77"
     cases = [
         BlockCase(
             case_id="caught",
@@ -191,7 +189,7 @@ async def test_mask_pii_misses_an_uncovered_number_and_reports_the_leak() -> Non
         BlockCase(
             case_id="missed",
             arguments={"text": missed},
-            expected=[{"kind": "passport", "start": 3, "end": 12}],
+            expected=[{"kind": "employee_id", "start": 3, "end": 8}],
         ),
     ]
     outcomes = await run_block_cases(cases, target.execute)

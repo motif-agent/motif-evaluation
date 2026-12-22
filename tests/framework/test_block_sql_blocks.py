@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("motif.agent")
 pytest.importorskip("sqlglot")
 
-from motif.agent.blocks.text_to_sql import SqlPolicy, text_to_sql
+from agent_names import SqlPolicy, text_to_sql
 from support import scripted_model, target_for
 
 from motif.evaluation.analysis.blocks import run_block_cases

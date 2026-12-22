@@ -6,11 +6,10 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
+from agent_names import merge_ranked, structured_output
 from motif.agent.blocks.generate import generate
-from motif.agent.blocks.merge_ranked import merge_ranked
 from motif.agent.blocks.repository.search import Document, SearchProvider, SearchRequest
 from motif.agent.blocks.retrieve import retrieve
-from motif.agent.blocks.structured_output import structured_output
 from support import scripted_model, target_for
 
 from motif.evaluation.analysis.blocks import run_block_cases

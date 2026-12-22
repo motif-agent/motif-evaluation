@@ -32,7 +32,7 @@ ANSWER = ModelProvider("answer-llm", answer)
 
 @agent
 async def refund_agent(ctx: Context, question: str) -> ReleaseResult:
-    text = await generate(ctx, ANSWER, "답하라", question)
+    text = await generate(ctx, model=ANSWER, prompt="답하라", input=question)
     return await ctx.release({"answer": text})
 
 

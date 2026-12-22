@@ -7,9 +7,8 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
+from agent_names import ParseRequest, ParserProvider, parse_document
 from motif.agent.blocks.answer import answer
-from motif.agent.blocks.parse_document import parse_document
-from motif.agent.blocks.parse_document.provider import ParseRequest, ParserProvider
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.rerank import rerank
 from motif.agent.blocks.rerank.provider import RerankProvider, RerankRequest

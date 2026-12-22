@@ -20,7 +20,7 @@ Repository = "https://github.com/motif-agent/motif-evaluation"
 
 [project.optional-dependencies]
 # 프레임워크(motif.agent) import 는 motif/evaluation/adapters/runtime.py 한 곳에만 있다. 코어는 import 하지 않는다.
-agent = ["motif-agent[sql]>=0.2,<0.3"]
+agent = ["motif-agent[sql]>=0.2,<0.5"]
 deepeval = ["deepeval>=4"]
 ragas = ["ragas>=0.4", "rapidfuzz>=3"]
 
@@ -39,7 +39,7 @@ packages = ["src/motif"]
 include = ["src/motif", "README.md", "LICENSE", "pyproject.toml"]
 
 [dependency-groups]
-dev = ["motif-agent[sql]>=0.2,<0.3", "pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "types-pyyaml"]
+dev = ["motif-agent[sql]>=0.2,<0.5", "pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "types-pyyaml"]
 
 [tool.ruff]
 line-length = 100
@@ -55,6 +55,11 @@ files = ["src"]
 mypy_path = "src"
 namespace_packages = true
 explicit_package_bases = true
+
+# adapters/runtime.py 는 motif-agent 0.2(core)와 0.4(kernel)를 함께 지원하므로, 설치되지 않은 쪽 모듈은 없다.
+[[tool.mypy.overrides]]
+module = ["motif.agent.core.*", "motif.agent.kernel.*", "motif.agent.sdk.execution.runs"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["deepeval", "deepeval.*", "ragas", "ragas.*"]

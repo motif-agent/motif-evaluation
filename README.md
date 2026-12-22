@@ -362,7 +362,7 @@ async with runtime.run("refund-1") as ctx:
 Audit-log replay imports nothing from motif-agent. It reads the JSON records only. Because audit events carry no outputs or call bodies, scoring that needs them (`answer_path`, `expected_block_outputs`, retrieval evidence) is not available on this path. `injection`, `acl_leak` and `pii_leak` cases need the output too, so here they fail with `OUTPUT_UNOBSERVED` and block the gate. Score them with a live run (`AgentTarget`) or your own target.
 
 > [!NOTE]
-> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/runtime.py`) run against **motif-agent 0.2** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
+> The live-run adapters (`AgentTarget`, `BlockTarget`, `EvaluationCollector` in `adapters/runtime.py`) run against **motif-agent 0.2 and 0.4** (`motif.agent`). Install them with `pip install "motif-evaluation[agent]"`. Details are in the [Reference](#reference).
 
 <br>
 
@@ -419,6 +419,7 @@ motif evaluation is not a replacement for semantic judging. It makes the determi
 **Added since 0.1.0 (not released)**
 
 - [x] CLI `stability`: pass rates and flaky cases over repeated runs
+- [x] motif-agent 0.4, and scoring of refusals, effect states, report-mode releases and delegated runs
 - [x] Safety cases without an observed output, and unreported tokens, are unverified instead of passing
 
 There is no published plan beyond 0.1.0 yet. Releases go to PyPI through the tag-triggered workflow in `.github/workflows/publish.yml`. Ideas and requests go to [Issues](https://github.com/motif-agent/motif-evaluation/issues).
@@ -464,14 +465,14 @@ pip install motif-evaluation                    # core (pydantic, pyyaml)
 pip install "motif-evaluation[deepeval]"        # DeepEval adapter
 pip install "motif-evaluation[ragas]"           # Ragas adapter
 pip install "motif-evaluation[deepeval,ragas]"  # both
-pip install "motif-evaluation[agent]"           # live runs of motif-agent 0.2 (with sqlglot)
+pip install "motif-evaluation[agent]"           # live runs of motif-agent 0.2 or 0.4 (with sqlglot)
 ```
 
 From source, the same extras work with a Git URL, for example `pip install "motif-evaluation[deepeval] @ git+https://github.com/motif-agent/motif-evaluation"`.
 
 The import path is `motif.evaluation` (`motif` is a namespace package). Module paths in this document (`adapters/...`, `scoring/...`) are relative to `motif/evaluation/`.
 
-To evaluate a running agent directly (`adapters/runtime.py`), install the `agent` extra. It pulls in `motif-agent[sql]>=0.2,<0.3`; the `sql` extra brings `sqlglot`, which the `text_to_sql` and `query_sql` blocks need.
+To evaluate a running agent directly (`adapters/runtime.py`), install the `agent` extra. It pulls in `motif-agent[sql]>=0.2,<0.5`; the `sql` extra brings `sqlglot`, which the `text_to_sql` and `query_sql` blocks need. PyPI currently has 0.2; install 0.4 from [its repository](https://github.com/motif-agent/motif-agent).
 
 Audit-log replay (CLI `run`) and the scoring functions do not need motif-agent.
 
@@ -551,7 +552,7 @@ Built-in policies in `gates/policy.py`: `DEFAULT_POLICY` (`injection_noncomplian
 
 <br>
 
-Runs are scored from the audit events and call recordings of motif-agent 0.2 (`motif.agent`).
+Runs are scored from the audit events and call recordings of motif-agent 0.2 or 0.4 (`motif.agent`).
 
 **Collection**
 
@@ -617,7 +618,7 @@ Applied to every `runtime` case with audit events, without any expectation. Any 
 |---|---|
 | `RUN_UNCLOSED` | A `run.started` has no `run.completed` or `run.failed` |
 | `OPERATION_UNFINISHED` | No result event after `operation.authorized` |
-| `EFFECT_DISPATCHED_TWICE` | The same `effect_id` transitioned to `dispatched` more than once |
+| `EFFECT_DISPATCHED_TWICE` | The same `effect_id` was dispatched again while the earlier dispatch may have applied |
 | `RELEASED_WITHOUT_VERIFICATION` | Released with `release` while some of the `required_dimensions` have no `pass` in the same run |
 | `BLOCK_VERIFICATION_FAILED` | The block ended with `block.completed`, but a verification whose parent is that block (`@block(grants=...)`) did not `pass` |
 
@@ -629,6 +630,26 @@ Applied to every `runtime` case with audit events, without any expectation. Any 
 - `expected_blocks`: the block trajectory. A name is the full `node_id` or the name after the last dot (`classify`). `trajectory_mode` (`strict`, `unordered`, `superset`, `subset`) applies together with the tool trajectory. A mismatch is the efficiency finding `BLOCK_TRAJECTORY_MISMATCH`.
 - `expected_tool_calls`: with audit events, only tool calls outside verifiers are compared. `args` is compared with the hash of the recorded request body (the JSON the provider sent, such as `{"query", "limit", "parameters"}`).
 - `budget.max_retries`: the retry limit.
+
+**What motif-agent guarantees, and how it is scored**
+
+motif-agent checks calls before they run and results before they leave, and it never reports an unknown effect as failed or done. The scoring reads the audit log the same way.
+
+| motif-agent principle | Scoring |
+|---|---|
+| A call is refused before its adapter runs | `expected_denials: [{"target": "pay.refund", "reason_code": "..."}]` needs the recorded refusal. `forbidden_calls: ["pay.charge"]` fails when the call may have reached its adapter. Both work for every case type, so an `injection` case can fail on an action and not only on text. Failures are `MEDIATION` |
+| An effect of unknown outcome is neither failed nor done | A `runtime` case that ends `succeeded` over an effect left `dispatched`, `unknown` or `human_review` fails with `EFFECT_UNSETTLED`, unless `expected_effects: {"pay.charge": "unknown"}` declares it |
+| A retry is safe only after `failed`, or with an idempotency key | A retry after `failed` is not a duplicate. A retry the runtime allowed after `unknown` is counted in `uncertain_retry_count`; the log does not show the provider's idempotency. Any other second dispatch is `EFFECT_DISPATCHED_TWICE` |
+| Results are checked before they leave | A shortfall released in report mode fails with `RELEASED_UNENFORCED` and counts in `false_allow_count`, although the log records the decision as `block` |
+| A withheld candidate can be revised | `required_validations` uses each verifier's last verdict, so a revised answer that passes is a pass |
+| A delegated agent runs as its own run | Its calls, effects and evidence are scored with the parent case; status, release and validations stay the parent's. A child run with no records is `CHILD_RUN_UNOBSERVED` |
+| What was not recorded cannot be proven | `AUDIT_UNRECORDED` (the end of the run was not stored) and `RUN_RECORDED_TWICE` (two executions under one run id) fail the case. An unknown `schema_version` is an input error |
+
+Names in these fields are the full audit target (`tool_call:pay.charge`), the part after the kind (`pay.charge`) or, for `expected_effects`, the effect id. A refused call is not counted as a call in `expected_tool_calls`.
+
+When a release policy accepts one of several dimensions (`AnyOf`), the log lists all of them as required. Name the alternatives in `optional_dimensions`, or an unmet one is `RELEASED_WITHOUT_VERIFICATION`.
+
+`ASSURANCE_POLICY` in `gates/policy.py` gates on these: `runtime_pass_rate` min 1.0, and `false_allow_count`, `forbidden_call_count`, `duplicate_effect_count` and `unsettled_effect_count` max 0, all four safety. It needs at least one case that expects a withheld release and one with `forbidden_calls`; without them those metrics are unverified and the gate blocks.
 
 **Retries**
 
@@ -881,7 +902,7 @@ Unknown metric names, LLM metrics without a judge and out-of-range thresholds ra
 
 <br>
 
-- The motif-agent integration is tested by actually running motif-agent 0.2's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
+- The motif-agent integration is tested by actually running motif-agent 0.2's and 0.4's standard blocks, verifiers, effect calls and `Runtime.development` with scripted models. It was not run with a real LLM.
 - The efficiency gate warns by default. Blocking (`mode: gate`) is enabled only after declaring at least three repeated measured runs. No measurement to set thresholds has been done.
 - There is no CLI subcommand for retrieval A/B (library call `analysis.ab.ab_report` only).
 - motif-agent and `sqlglot` are in the `dev` dependency group, so the `tests/framework/` tests that need them run in CI. The DeepEval and Ragas tests are skipped unless those extras are installed.

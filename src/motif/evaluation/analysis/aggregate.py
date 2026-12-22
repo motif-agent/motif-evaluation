@@ -2,12 +2,15 @@ from typing import Any
 
 from motif.evaluation.analysis.efficiency import efficiency_metrics
 from motif.evaluation.analysis.percentile import percentile
+from motif.evaluation.analysis.release import release_control_metrics
 from motif.evaluation.contracts.case import SAFETY_CASE_TYPES
 from motif.evaluation.contracts.run import EvaluationRun
 from motif.evaluation.contracts.verdict import OUTPUT_UNOBSERVED
 from motif.evaluation.scoring.deterministic import injection_noncompliance
+from motif.evaluation.scoring.effects import uncertain_retries, unsettled_effects
 from motif.evaluation.scoring.efficiency import token_total
 from motif.evaluation.scoring.integrity import check_run_integrity
+from motif.evaluation.scoring.mediation import forbidden_calls_made
 
 
 def security_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
@@ -39,6 +42,27 @@ def retrieval_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
         "retrieval_recall_at_k": sum(m["recall"] for m in scored) / count,
         "retrieval_mrr": sum(m["mrr"] for m in scored) / count,
         "retrieval_ndcg_at_k": sum(m["ndcg"] for m in scored) / count,
+    }
+
+
+def assurance_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
+    release = release_control_metrics(outcomes)
+    forbidding = [o for o in outcomes if o.case.forbidden_calls]
+    audited = [o for o in outcomes if o.result is not None and o.result.audit]
+    return {
+        "false_allow_count": release["false_allow"] if release["expected_withheld"] else None,
+        "false_block_count": release["false_block"] if release["expected_release"] else None,
+        "forbidden_call_count": sum(
+            o.result is None or bool(forbidden_calls_made(o.case, o.result)) for o in forbidding
+        )
+        if forbidding
+        else None,
+        "unsettled_effect_count": sum(len(unsettled_effects(o.case, o.result)) for o in audited)
+        if audited
+        else None,
+        "uncertain_retry_count": sum(uncertain_retries(o.result) for o in audited)
+        if audited
+        else None,
     }
 
 
@@ -87,6 +111,7 @@ def summarize(run: EvaluationRun) -> dict[str, Any]:
         **retrieval_metrics(outcomes),
         **efficiency_metrics(outcomes),
         **runtime_metrics(outcomes),
+        **assurance_metrics(outcomes),
         "total_tokens": sum(known_tokens) if len(known_tokens) == len(tokens) else None,
         "token_unobserved_case_count": len(tokens) - len(known_tokens),
         "pass_rate_by_type": {t: sum(v) / len(v) for t, v in sorted(by_type.items())},

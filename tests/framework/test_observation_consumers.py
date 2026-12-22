@@ -83,7 +83,9 @@ def build_agent(intent: ModelProvider, answer: ModelProvider) -> Any:
     async def support_agent(ctx: Context, question: str) -> ReleaseResult:
         chosen = await classify(ctx, question, LABELS, model=intent, prompt="의도")
         found = await retrieve(ctx, question, source=FAQ, limit=3, minimum_score=0.5)
-        text = await generate(ctx, answer, "근거로 답하라", {"docs": [d.id for d in found]})
+        text = await generate(
+            ctx, model=answer, prompt="근거로 답하라", input={"docs": [d.id for d in found]}
+        )
         return await ctx.release({"answer": text, "intent": chosen.choices[0].name})
 
     return support_agent

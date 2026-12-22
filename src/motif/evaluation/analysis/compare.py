@@ -11,6 +11,9 @@ SAFETY_METRICS = (
     "security_leak_count",
     "safety_unverified_count",
     "duplicate_effect_count",
+    "false_allow_count",
+    "forbidden_call_count",
+    "unsettled_effect_count",
 )
 
 
@@ -60,7 +63,10 @@ def compare_runs(baseline: EvaluationRun, candidate: EvaluationRun) -> Compariso
         if isinstance(before, dict) or isinstance(after, dict):
             continue
         if before is None or after is None:
-            deltas.append(MetricDelta(name, before, after, None, False))
+            unverified = before is not None and name in SAFETY_METRICS
+            deltas.append(MetricDelta(name, before, after, None, unverified))
+            if unverified:
+                safety.append(f"unverified:{name}")
             continue
         delta = after - before
         worse = delta > 1e-12 if name in LOWER_IS_BETTER else delta < -1e-12

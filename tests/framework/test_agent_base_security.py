@@ -5,10 +5,9 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
-from motif.agent.blocks.mask_pii import mask_pii
+from agent_names import DEFAULT_PRINCIPAL, PrincipalContext, PrincipalRef, mask_pii
 from motif.agent.blocks.repository.search import SearchProvider, SearchRequest
 from motif.agent.blocks.retrieve import retrieve
-from motif.agent.core.mediation.principal import PrincipalContext, PrincipalRef
 from motif.agent.sdk import (
     AssuranceRegistry,
     Context,
@@ -18,7 +17,6 @@ from motif.agent.sdk import (
     SecurityConfig,
     agent,
 )
-from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
 from motif.evaluation.adapters.runtime import AgentTarget, EvaluationCollector
 from motif.evaluation.analysis.aggregate import summarize

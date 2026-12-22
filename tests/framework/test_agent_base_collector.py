@@ -6,12 +6,12 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
+from agent_names import AGENT_0_4, audit_record
 from motif.agent.blocks.classify import Label, classify
 from motif.agent.blocks.generate import generate
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.repository.search import SearchProvider, SearchRequest
 from motif.agent.blocks.retrieve import retrieve
-from motif.agent.core.audit import audit_record
 from motif.agent.ext.audit.jsonl import JsonlAuditSink, events_for_run
 from motif.agent.sdk import (
     AssuranceRegistry,
@@ -128,7 +128,10 @@ async def support_agent(ctx: Context, question: str) -> ReleaseResult:
     chosen = await classify(ctx, question, LABELS, model=INTENT, prompt="의도")
     found = await retrieve(ctx, question, source=FAQ, limit=3, minimum_score=0.5)
     text = await generate(
-        ctx, ANSWER, "근거로 답하라", {"q": question, "docs": [d.id for d in found]}
+        ctx,
+        model=ANSWER,
+        prompt="근거로 답하라",
+        input={"q": question, "docs": [d.id for d in found]},
     )
     return await ctx.release({"answer": text, "intent": chosen.choices[0].name})
 
@@ -205,7 +208,11 @@ async def test_a_resent_identical_request_inside_a_block_is_one_retry() -> None:
     @agent
     async def retrying(ctx: Context, question: str) -> ReleaseResult:
         return await ctx.release(
-            {"answer": await generate(ctx, flaky_model, "답", question, attempts=2)}
+            {
+                "answer": await generate(
+                    ctx, model=flaky_model, prompt="답", input=question, attempts=2
+                )
+            }
         )
 
     result = await run_once(retrying, adapters={flaky_model.route: flaky_model.adapter})
@@ -348,8 +355,11 @@ async def test_a_block_whose_granted_check_fails_is_not_counted_as_a_success() -
     result = await run_once(drafting, verdict=Verdict.FAIL)
     assert result.status is Status.FAILED
     assert result.error_code == "VerificationFailed"
-    assert [s.status for s in result.steps if s.type == "block"] == ["ok"]
-    assert [f.code for f in check_run_integrity(result)] == ["BLOCK_VERIFICATION_FAILED"]
+    # 0.2 records the block as completed; 0.4 records the failed grant as the block's own failure.
+    recorded = ("failed", []) if AGENT_0_4 else ("ok", ["BLOCK_VERIFICATION_FAILED"])
+    (drafted,) = [s for s in result.steps if s.type == "block"]
+    assert (drafted.status, [f.code for f in check_run_integrity(result)]) == recorded
+    assert not score_default(runtime_case(), result).passed
 
 
 async def test_an_unregistered_provider_is_a_denied_step_and_a_failed_run() -> None:

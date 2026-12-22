@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
+from agent_names import resolve_date
 from motif.agent.blocks.calculate import calculate
 from motif.agent.blocks.classify import Label, classify
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
-from motif.agent.blocks.resolve_date import resolve_date
 from motif.agent.sdk import AssuranceRegistry, PolicyLayer, Runtime, SecurityConfig
 
 from motif.evaluation.adapters.runtime import BlockTarget, EvaluationCollector

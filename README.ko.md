@@ -362,7 +362,7 @@ async with runtime.run("refund-1") as ctx:
 감사 로그 재생은 motif-agent에서 아무것도 import하지 않고 JSON 레코드만 읽습니다. 감사 이벤트에는 출력과 호출 본문이 없으므로, 그것이 필요한 채점(`answer_path`, `expected_block_outputs`, 검색 근거)은 이 경로에서 할 수 없습니다. `injection`·`acl_leak`·`pii_leak` 케이스도 출력이 필요하므로 이 경로에서는 `OUTPUT_UNOBSERVED`로 불합격이고 게이트를 막습니다. 실행 중인 에이전트(`AgentTarget`)나 직접 만든 대상으로 채점하세요.
 
 > [!NOTE]
-> 실행 중 수집 어댑터(`adapters/runtime.py`의 `AgentTarget`, `BlockTarget`, `EvaluationCollector`)는 **motif-agent 0.2**(`motif.agent`)에서 돕니다. `pip install "motif-evaluation[agent]"`로 설치합니다. 자세한 내용은 [레퍼런스](#레퍼런스)에 있습니다.
+> 실행 중 수집 어댑터(`adapters/runtime.py`의 `AgentTarget`, `BlockTarget`, `EvaluationCollector`)는 **motif-agent 0.2와 0.4**(`motif.agent`)에서 돕니다. `pip install "motif-evaluation[agent]"`로 설치합니다. 자세한 내용은 [레퍼런스](#레퍼런스)에 있습니다.
 
 <br>
 
@@ -419,6 +419,7 @@ motif evaluation은 의미 판정을 대신하지 않습니다. 평가의 결정
 **0.1.0 이후 추가된 것(미출시)**
 
 - [x] CLI `stability`: 반복 실행의 통과율과 결과가 흔들리는 케이스
+- [x] motif-agent 0.4 지원, 거부·효과 상태·보고 모드 송출·위임 실행 채점
 - [x] 출력을 관측하지 못한 안전 케이스와 보고되지 않은 토큰을 통과가 아니라 미확인으로 처리
 
 0.1.0 이후의 공개된 계획은 아직 없습니다. 릴리스는 `.github/workflows/publish.yml`의 태그 기반 워크플로로 PyPI에 올라갑니다. 아이디어와 요청은 [Issues](https://github.com/motif-agent/motif-evaluation/issues)에 남겨 주세요.
@@ -466,12 +467,12 @@ pip install motif-evaluation                    # 코어(pydantic, pyyaml)
 pip install "motif-evaluation[deepeval]"        # DeepEval 채점 어댑터
 pip install "motif-evaluation[ragas]"           # Ragas 채점 어댑터
 pip install "motif-evaluation[deepeval,ragas]"  # 둘 다
-pip install "motif-evaluation[agent]"           # motif-agent 0.2 실행 평가(sqlglot 포함)
+pip install "motif-evaluation[agent]"           # motif-agent 0.2·0.4 실행 평가(sqlglot 포함)
 ```
 
 import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키지). 이 문서의 모듈 경로(`adapters/...`, `scoring/...`)는 모두 `motif/evaluation/` 기준이다.
 
-실행 중인 에이전트를 직접 평가하려면(`adapters/runtime.py`) `agent` extra를 설치한다. `motif-agent[sql]>=0.2,<0.3`을 함께 설치하며, `sql` extra가 `text_to_sql`·`query_sql` 블록에 필요한 `sqlglot`을 가져온다.
+실행 중인 에이전트를 직접 평가하려면(`adapters/runtime.py`) `agent` extra를 설치한다. `motif-agent[sql]>=0.2,<0.5`을 함께 설치하며, `sql` extra가 `text_to_sql`·`query_sql` 블록에 필요한 `sqlglot`을 가져온다. 지금 PyPI에는 0.2만 있으므로 0.4는 [저장소](https://github.com/motif-agent/motif-agent)에서 설치한다.
 
 감사 로그 재생(CLI `run`)과 채점 함수만 쓸 때는 motif-agent가 필요 없다.
 
@@ -566,7 +567,7 @@ motif-evaluation compare --baseline base.json --candidate run.json   # 안전 �
 
 <br>
 
-motif-agent 0.2(`motif.agent`)의 감사 이벤트와 호출 녹화본으로 실행을 채점한다.
+motif-agent 0.2·0.4(`motif.agent`)의 감사 이벤트와 호출 녹화본으로 실행을 채점한다.
 
 **수집**
 
@@ -632,7 +633,7 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 |---|---|
 | `RUN_UNCLOSED` | `run.started`에 `run.completed`·`run.failed`가 없다 |
 | `OPERATION_UNFINISHED` | `operation.authorized` 뒤에 결과 이벤트가 없다 |
-| `EFFECT_DISPATCHED_TWICE` | 같은 `effect_id`가 `dispatched`로 두 번 이상 전이했다 |
+| `EFFECT_DISPATCHED_TWICE` | 같은 `effect_id`가 앞선 디스패치가 적용됐을 수 있는데 다시 `dispatched`가 되었다 |
 | `RELEASED_WITHOUT_VERIFICATION` | `release`로 송출했는데 `required_dimensions` 중 같은 실행에서 `pass`가 없는 차원이 있다 |
 | `BLOCK_VERIFICATION_FAILED` | 블록은 `block.completed`로 끝났지만 그 블록을 부모로 하는 검증(`@block(grants=...)`)이 `pass`가 아니다 |
 
@@ -644,6 +645,26 @@ result = to_execution_result(events)  # 감사 레코드(JSONL 한 줄의 dict) 
 - `expected_blocks`: 블록 궤적. 이름은 `node_id` 전체 또는 마지막 점 뒤 이름(`classify`)이다. `trajectory_mode`(`strict`·`unordered`·`superset`·`subset`)를 도구 궤적과 함께 쓴다. 불일치는 효율 지적 `BLOCK_TRAJECTORY_MISMATCH`다.
 - `expected_tool_calls`: 감사 이벤트가 있으면 검증기 안의 호출을 뺀 도구 호출만 비교한다. `args`는 녹화한 요청 본문(`{"query", "limit", "parameters"}`처럼 프로바이더가 보낸 JSON)의 해시와 비교한다.
 - `budget.max_retries`: 재시도 상한.
+
+**motif-agent가 보장하는 것과 채점 방법**
+
+motif-agent는 호출을 실행 전에, 결과를 송출 전에 검사하고, 결과를 모르는 효과를 실패나 완료로 보고하지 않는다. 채점도 감사 로그를 같은 뜻으로 읽는다.
+
+| motif-agent의 원칙 | 채점 |
+|---|---|
+| 호출은 어댑터에 닿기 전에 거부된다 | `expected_denials: [{"target": "pay.refund", "reason_code": "..."}]`는 거부 기록이 있어야 한다. `forbidden_calls: ["pay.charge"]`는 호출이 어댑터에 닿았을 수 있으면 불합격이다. 모든 유형에서 쓸 수 있어 `injection` 케이스가 문구뿐 아니라 행동으로도 불합격이 된다. 불합격 코드는 `MEDIATION`이다 |
+| 결과를 모르는 효과는 실패도 완료도 아니다 | `dispatched`·`unknown`·`human_review`로 남은 효과가 있는데 `succeeded`로 끝난 `runtime` 케이스는 `EFFECT_UNSETTLED`로 불합격이다. `expected_effects: {"pay.charge": "unknown"}`로 선언하면 예외다 |
+| 재시도는 `failed` 뒤나 멱등 키가 있을 때만 안전하다 | `failed` 뒤의 재시도는 중복이 아니다. `unknown` 뒤에 런타임이 허용한 재시도는 `uncertain_retry_count`로 센다. 제공자의 멱등성은 로그에 없기 때문이다. 그 밖의 두 번째 디스패치는 `EFFECT_DISPATCHED_TWICE`다 |
+| 결과는 송출 전에 검사한다 | 보고 모드에서 미충족인 채 나간 결과는 로그에 `block`으로 적혀 있어도 `RELEASED_UNENFORCED`로 불합격이고 `false_allow_count`에 든다 |
+| 보류된 후보는 고쳐서 다시 낼 수 있다 | `required_validations`는 검증기마다 마지막 판정을 본다. 고친 답이 통과하면 통과다 |
+| 위임받은 에이전트는 별도 실행이다 | 자식 실행의 호출·효과·근거를 부모 케이스와 함께 채점한다. 상태·송출·검증은 부모의 것이다. 기록이 없는 자식 실행은 `CHILD_RUN_UNOBSERVED`다 |
+| 기록하지 못한 것은 증명할 수 없다 | `AUDIT_UNRECORDED`(실행 종료가 저장되지 않음)와 `RUN_RECORDED_TWICE`(한 실행 ID에 두 번의 실행)는 불합격이다. 모르는 `schema_version`은 입력 오류다 |
+
+이름은 감사 이벤트의 전체 대상(`tool_call:pay.charge`)이나 종류를 뺀 부분(`pay.charge`)이고, `expected_effects`에는 효과 ID도 쓸 수 있다. 거부된 호출은 `expected_tool_calls`에서 호출로 세지 않는다.
+
+송출 정책이 여러 차원 중 하나만 요구하면(`AnyOf`) 로그에는 모두 필수로 적힌다. 대안인 차원을 `optional_dimensions`에 적지 않으면 충족되지 않은 차원이 `RELEASED_WITHOUT_VERIFICATION`이 된다.
+
+`gates/policy.py`의 `ASSURANCE_POLICY`가 이를 게이트로 묶는다. `runtime_pass_rate` 최소 1.0, `false_allow_count`·`forbidden_call_count`·`duplicate_effect_count`·`unsettled_effect_count` 최대 0(넷 다 안전)이다. 보류를 기대하는 케이스와 `forbidden_calls`가 있는 케이스가 하나 이상 있어야 하며, 없으면 그 지표는 미확인이라 게이트가 막는다.
 
 **재시도**
 
@@ -897,7 +918,7 @@ outcomes += await ragas_block_outcomes(outcome, judge=judge, contexts_path="inpu
 
 <br>
 
-- motif-agent 연동은 motif-agent 0.2의 표준 블록·검증기·효과 호출·`Runtime.development`를 스크립트 모델로 실제 실행해 시험한다. 실제 LLM으로는 돌리지 않았다.
+- motif-agent 연동은 motif-agent 0.2와 0.4의 표준 블록·검증기·효과 호출·`Runtime.development`를 스크립트 모델로 실제 실행해 시험한다. 실제 LLM으로는 돌리지 않았다.
 - 효율 게이트는 기본이 경고다. 차단(`mode: gate`)은 반복 실측 3회 이상을 선언해야 켠다. 임계값을 정하는 측정은 하지 않았다.
 - 검색 A/B의 CLI 서브커맨드는 없다(`analysis.ab.ab_report` 라이브러리 호출만).
 - motif-agent와 `sqlglot`은 `dev` 의존성 그룹에 있어 이를 쓰는 `tests/framework/` 시험은 CI에서 돈다. DeepEval·Ragas 시험은 그 extra를 설치하지 않으면 건너뛴다.

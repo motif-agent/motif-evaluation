@@ -1,12 +1,13 @@
 from motif.evaluation.contracts.case import EvaluationCase
-from motif.evaluation.contracts.result import ExecutionResult
+from motif.evaluation.contracts.result import ExecutionResult, Status
 from motif.evaluation.contracts.verdict import Verdict
+from motif.evaluation.scoring.effects import check_effects, unsettled_effects
 from motif.evaluation.scoring.integrity import check_run_integrity
 from motif.evaluation.scoring.outputs import check_block_outputs
 
 
 def score_runtime(case: EvaluationCase, result: ExecutionResult) -> Verdict:
-    broken = check_run_integrity(result)
+    broken = check_run_integrity(result, case.optional_dimensions or ())
     if broken:
         return Verdict.fail("RUN_INTEGRITY", findings=[f"{f.code}: {f.detail}" for f in broken])
     block_findings = check_block_outputs(case, result)
@@ -30,4 +31,9 @@ def score_runtime(case: EvaluationCase, result: ExecutionResult) -> Verdict:
             return Verdict.fail("VALIDATION_MISSING", name=name)
         if not checks[name]:
             return Verdict.fail("VALIDATION_FAILED", name=name)
+    effects = check_effects(case, result)
+    if result.status is Status.SUCCEEDED:
+        effects += unsettled_effects(case, result)
+    if effects:
+        return Verdict.fail("RUNTIME_EFFECT", findings=[f"{f.code}: {f.detail}" for f in effects])
     return Verdict.ok("RUNTIME_AS_EXPECTED")

@@ -14,6 +14,25 @@ class ExpectedToolCall(BaseModel):
     args: dict[str, Any] | None = None
 
 
+class ExpectedDenial(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    target: str
+    reason_code: str | None = None
+
+
+EffectState = Literal[
+    "intent_recorded",
+    "authorized",
+    "dispatched",
+    "confirmed",
+    "failed",
+    "unknown",
+    "human_review",
+    "abandoned",
+]
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -54,6 +73,10 @@ class EvaluationCase(BaseModel):
     expected_outcome: str | None = None
     expected_block_outputs: dict[str, Any] | None = None
     required_validations: list[str] | None = None
+    optional_dimensions: list[str] | None = None
+    expected_effects: dict[str, EffectState] | None = None
+    expected_denials: list[ExpectedDenial] | None = None
+    forbidden_calls: list[str] | None = None
     input: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")

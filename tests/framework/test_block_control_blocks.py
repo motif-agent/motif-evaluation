@@ -5,8 +5,9 @@ import pytest
 
 pytest.importorskip("motif.agent")
 
+from agent_names import length_check, model_check, pattern_check
 from motif.agent.blocks.classify import Choice, Classification
-from motif.agent.blocks.guardrail import guardrail, length_check, model_check, pattern_check
+from motif.agent.blocks.guardrail import guardrail
 from motif.agent.blocks.repository.model import ModelProvider, ModelRequest
 from motif.agent.blocks.route import route
 from support import target_for
@@ -139,7 +140,7 @@ async def test_a_failing_judge_is_an_error_not_an_allow() -> None:
     target = target_for(
         guardrail,
         [judge],
-        {"checks": [model_check("judge", judge, "판정")], "stage": "output"},
+        {"checks": [model_check("judge", judge, prompt="판정")], "stage": "output"},
     )
     cases = [BlockCase(case_id="j", arguments={"subject": "x"}, expected="block")]
     (outcome,) = await run_block_cases(cases, target.execute)

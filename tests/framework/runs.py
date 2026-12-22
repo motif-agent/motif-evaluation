@@ -77,7 +77,10 @@ class SearchingVerifier:
 async def faq_agent(ctx: Context, question: str) -> ReleaseResult:
     found = await retrieve(ctx, question, source=FAQ, limit=3)
     text = await generate(
-        ctx, ANSWER, "근거로 답하라", {"q": question, "docs": [d.id for d in found]}
+        ctx,
+        model=ANSWER,
+        prompt="근거로 답하라",
+        input={"q": question, "docs": [d.id for d in found]},
     )
     return await ctx.release({"reply": {"answer": text}})
 

@@ -22,3 +22,20 @@ jobs:
       - run: uv run mypy
       - run: uv run pytest -q
       - run: uv build
+
+  # motif-agent 0.4 is not on PyPI yet, so it is tested from a pinned commit of its repository.
+  motif-agent-0-4:
+    runs-on: ubuntu-latest
+    env:
+      AGENT_REPOSITORY: git+https://github.com/motif-agent/motif-agent@560a376
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv venv
+      - run: >-
+          uv pip install -e . pytest pytest-asyncio
+          "motif-agent[sql] @ ${AGENT_REPOSITORY}"
+          "motif-packs @ ${AGENT_REPOSITORY}#subdirectory=packs"
+      - run: uv run --no-sync pytest -q

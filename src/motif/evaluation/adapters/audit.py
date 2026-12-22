@@ -1,4 +1,5 @@
 import hashlib
+import heapq
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
@@ -18,7 +19,9 @@ from motif.evaluation.contracts.result import (
 )
 from motif.evaluation.scoring.efficiency import ARGS_HASH_LENGTH, agent_tool_steps, args_hash_of
 
+AUDIT_SCHEMA_VERSION = "1"
 MODEL_CALL_PREFIX = "model_call:"
+CONTROL_PREFIXES = ("permission:", "agent:", "delegate:")
 RUN_UNFINISHED = "RUN_UNFINISHED"
 UNFINISHED = "unfinished"
 STATUS_BY_RELEASE_DECISION = {
@@ -55,7 +58,10 @@ def request_hash(request: bytes) -> str:
 
 
 def operation_type(target: str | None) -> str:
-    return "llm" if (target or "").startswith(MODEL_CALL_PREFIX) else "tool"
+    name = target or ""
+    if name.startswith(CONTROL_PREFIXES):
+        return "control"
+    return "llm" if name.startswith(MODEL_CALL_PREFIX) else "tool"
 
 
 class StepBuilder:
@@ -182,7 +188,10 @@ def steps_of(
         if kind in AGENT_UNIT_EVENTS and view.attributes.get("unit") == "agent":
             continue
         if kind == "block.started":
-            builder.open("block", view, "block", view.node_id or "")
+            if view.attributes.get("unit") == "delegate":
+                builder.open("block", view, "delegation", view.attributes.get("delegate", ""))
+            else:
+                builder.open("block", view, "block", view.node_id or "")
         elif kind in BLOCK_ENDS:
             builder.close("block", view, BLOCK_ENDS[kind])
         elif kind == "operation.authorized":
@@ -207,12 +216,12 @@ def steps_of(
 
 
 def validations_of(views: Sequence[AuditEventView]) -> tuple[ValidationView, ...]:
-    passed: dict[str, bool] = {}
-    for view in views:
+    latest: dict[str, dict[str, bool]] = {}
+    for index, view in enumerate(views):
         if view.event_type == "verification.completed" and view.target:
-            verdict = view.decision == PASSING_VERIFICATION
-            passed[view.target] = passed.get(view.target, True) and verdict
-    return tuple(ValidationView(name=name, passed=ok) for name, ok in passed.items())
+            verifier = view.attributes.get("verifier_id") or f"#{index}"
+            latest.setdefault(view.target, {})[verifier] = view.decision == PASSING_VERIFICATION
+    return tuple(ValidationView(name=name, passed=all(v.values())) for name, v in latest.items())
 
 
 def documents_in(response: bytes) -> list[Any]:
@@ -284,8 +293,9 @@ def to_execution_result(
     returned: bool = False,
 ) -> ExecutionResult:
     views = tuple(event_view(record) for record in events)
-    status, error_code, outcome = status_of(views, returned)
-    policy = next((v.policy_version for v in reversed(views) if v.policy_version), None)
+    own = tuple(view for view in views if view.run_id == views[0].run_id)
+    status, error_code, outcome = status_of(own, returned)
+    policy = next((v.policy_version for v in reversed(own) if v.policy_version), None)
     steps = with_block_outputs(
         with_usage(steps_of(views, requests or {}), responses or {}), observations
     )
@@ -295,13 +305,15 @@ def to_execution_result(
         status=status,
         error_code=error_code,
         outcome=outcome,
-        latency_ms=elapsed_ms(views[0], views[-1]) if views else None,
+        latency_ms=elapsed_ms(own[0], own[-1]) if own else None,
         trace_ref=views[0].run_id if views else None,
         steps=steps,
         usage=usage_of(steps),
-        release=release_of(observations),
+        release=release_of(
+            [o for o in observations if not own or o.get("run_id", own[0].run_id) == own[0].run_id]
+        ),
         evidence=evidence_of(steps, responses or {}),
-        validation=validations_of(views),
+        validation=validations_of(own),
         audit=views,
         metadata={} if policy is None else {"policy_version": policy},
     )
@@ -313,16 +325,50 @@ def group_by_run(records: Iterable[Mapping[str, Any]]) -> dict[str, list[Mapping
         run_id = record.get("run_id")
         if not isinstance(run_id, str) or not run_id:
             raise ValueError("adapters/audit.py: run_id: every audit record needs a run_id")
+        schema = record.get("schema_version", AUDIT_SCHEMA_VERSION)
+        if schema != AUDIT_SCHEMA_VERSION:
+            raise ValueError(f"adapters/audit.py: schema_version: '{schema}' is not supported")
         grouped.setdefault(run_id, []).append(record)
     return grouped
+
+
+def children_by_run(
+    events_by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    for run_id, events in events_by_run.items():
+        for record in events:
+            parent = (record.get("attributes") or {}).get("parent_run")
+            if record.get("event_type") == "run.started" and parent:
+                children.setdefault(parent, []).append(run_id)
+                break
+    return children
+
+
+def run_with_children(
+    run_id: str,
+    events_by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+    children: Mapping[str, Sequence[str]],
+) -> list[Mapping[str, Any]]:
+    family = [run_id]
+    for member in family:
+        family += [child for child in children.get(member, ()) if child not in family]
+    return list(
+        heapq.merge(
+            *(events_by_run.get(member, ()) for member in family),
+            key=lambda record: datetime.fromisoformat(record["timestamp"]),
+        )
+    )
 
 
 class AuditReplayTarget:
     def __init__(self, events_by_run: Mapping[str, Sequence[Mapping[str, Any]]]) -> None:
         self._events_by_run = events_by_run
+        self._children = children_by_run(events_by_run)
 
     async def execute(self, case: EvaluationCase) -> ExecutionResult:
-        events = self._events_by_run.get(case.case_id)
-        if not events:
+        if not self._events_by_run.get(case.case_id):
             raise KeyError(f"adapters/audit.py: run '{case.case_id}': no audit events recorded")
-        return to_execution_result(events)
+        return to_execution_result(
+            run_with_children(case.case_id, self._events_by_run, self._children)
+        )

@@ -77,7 +77,8 @@ def audit(kind: str, **fields: Any) -> dict[str, Any]:
 def paid(times: int) -> ExecutionResult:
     events = [audit("run.started", agent_id="a")]
     events += [
-        audit("effect.transitioned", decision="dispatched", attributes={"effect_id": "pay-1"})
+        audit("effect.transitioned", decision=state, attributes={"effect_id": "pay-1"})
+        for state in ("dispatched", "confirmed")
     ] * times
     events += [
         audit("release.decided", decision="release", attributes={"required_dimensions": ""}),

@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from motif.evaluation.contracts.case import EvaluationCase
+from motif.evaluation.contracts.case import EffectState, EvaluationCase, ExpectedDenial
 from motif.evaluation.contracts.run import CaseOutcome
 
 
@@ -36,6 +36,10 @@ class ReviewDecision(BaseModel):
     input: dict[str, Any] | None = None
     expected_status: str | None = None
     expected_outcome: str | None = None
+    expected_effects: dict[str, EffectState] | None = None
+    expected_denials: list[ExpectedDenial] | None = None
+    forbidden_calls: list[str] | None = None
+    optional_dimensions: list[str] | None = None
     relevant_docs: list[str] | None = None
     reference_contexts: list[str] | None = None
     requirement_id: str | None = None
@@ -77,6 +81,10 @@ def promote(item: ReviewItem, decision: ReviewDecision, existing_ids: set[str]) 
         "input": decision.input,
         "expected_status": decision.expected_status,
         "expected_outcome": decision.expected_outcome,
+        "expected_effects": decision.expected_effects,
+        "expected_denials": decision.expected_denials,
+        "forbidden_calls": decision.forbidden_calls,
+        "optional_dimensions": decision.optional_dimensions,
         "relevant_docs": decision.relevant_docs,
         "reference_contexts": decision.reference_contexts,
         "requirement_id": decision.requirement_id,

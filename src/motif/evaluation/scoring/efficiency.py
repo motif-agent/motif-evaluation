@@ -31,11 +31,19 @@ def verification_ids(result: ExecutionResult) -> set[str | None]:
 
 def agent_tool_steps(result: ExecutionResult) -> list[StepSummary]:
     excluded = verification_ids(result)
-    return [s for s in tool_steps(result) if s.parent_operation_id not in excluded]
+    return [
+        s
+        for s in tool_steps(result)
+        if s.parent_operation_id not in excluded and s.status != "denied"
+    ]
 
 
 def block_steps(result: ExecutionResult) -> list[StepSummary]:
     return [s for s in result.steps if s.type == "block"]
+
+
+def target_matches(expected: str, target: str) -> bool:
+    return expected == target or target.partition(":")[2] == expected
 
 
 def block_matches(expected: str, node_id: str) -> bool:

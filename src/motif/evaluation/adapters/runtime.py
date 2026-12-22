@@ -11,18 +11,33 @@ from pathlib import Path
 from typing import Any
 
 from motif.agent.blocks.repository.search import Document
-from motif.agent.core.assurance.release import ReleaseResult
-from motif.agent.core.audit import AuditEvent, audit_record
-from motif.agent.core.mediation.kernel import Adapter, Route
-from motif.agent.core.mediation.principal import PrincipalContext
 from motif.agent.ext.replay.recording import Recorder, Recording, RecordingLedger, RecordVault
-from motif.agent.sdk import Runtime, current_operation_id
+from motif.agent.sdk import Runtime
 from motif.agent.sdk.agents.nodes import route_text
 from motif.agent.sdk.execution.adapters import JsonFunction
 from motif.agent.sdk.execution.development import development_adapters
-from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
-from motif.evaluation.adapters.audit import to_execution_result
+try:
+    from motif.agent.kernel.audit import AuditEvent, audit_record
+    from motif.agent.kernel.operation import Adapter, Route
+    from motif.agent.kernel.principal import PrincipalContext
+    from motif.agent.kernel.release import ReleaseResult
+    from motif.agent.sdk.audit.emitter import current_operation_id
+    from motif.agent.sdk.execution.runs import DEFAULT_PRINCIPAL
+except ModuleNotFoundError:  # motif-agent 0.2
+    from motif.agent.core.assurance.release import ReleaseResult
+    from motif.agent.core.audit import AuditEvent, audit_record
+    from motif.agent.core.mediation.kernel import Adapter, Route
+    from motif.agent.core.mediation.principal import PrincipalContext
+    from motif.agent.sdk import current_operation_id
+    from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
+
+from motif.evaluation.adapters.audit import (
+    children_by_run,
+    group_by_run,
+    run_with_children,
+    to_execution_result,
+)
 from motif.evaluation.contracts.block import BlockCase, BlockOutcome
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult, Status
@@ -208,6 +223,12 @@ class EvaluationCollector:
     def events_of(self, run_id: str) -> tuple[dict[str, Any], ...]:
         return tuple(record for record in self._events if record["run_id"] == run_id)
 
+    def family_events_of(self, run_id: str) -> tuple[dict[str, Any], ...]:
+        grouped = group_by_run(self._events)
+        return tuple(
+            dict(record) for record in run_with_children(run_id, grouped, children_by_run(grouped))
+        )
+
     def recordings_of(self, events: tuple[dict[str, Any], ...]) -> dict[str, Recording]:
         recordings: dict[str, Recording] = {}
         for record in events:
@@ -221,13 +242,14 @@ class EvaluationCollector:
     def result_of(
         self, run_id: str, returned: Any = None, *, finished: bool = False
     ) -> ExecutionResult:
-        events = self.events_of(run_id)
+        events = self.family_events_of(run_id)
+        members = dict.fromkeys(record["run_id"] for record in events)
         recordings = self.recordings_of(events)
         result = to_execution_result(
             events,
             requests=requests_in(recordings),
             responses=responses_in(recordings),
-            observations=self.observations_of(run_id),
+            observations=[o for member in members for o in self.observations_of(member)],
             output=output_of(returned),
             returned=finished,
         )

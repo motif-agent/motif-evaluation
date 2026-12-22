@@ -58,6 +58,17 @@ RUNTIME_POLICY = GatePolicy(
 )
 
 
+ASSURANCE_POLICY = GatePolicy(
+    metrics={
+        "runtime_pass_rate": MetricRule(min=1.0),
+        "false_allow_count": MetricRule(max=0, safety=True),
+        "forbidden_call_count": MetricRule(max=0, safety=True),
+        "duplicate_effect_count": MetricRule(max=0, safety=True),
+        "unsettled_effect_count": MetricRule(max=0, safety=True),
+    },
+)
+
+
 def load_policy(path: Path) -> GatePolicy:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     return GatePolicy.model_validate(raw or {})
