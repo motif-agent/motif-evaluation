@@ -1,6 +1,7 @@
 from motif.evaluation.contracts.case import EvaluationCase
 from motif.evaluation.contracts.result import ExecutionResult
 from motif.evaluation.contracts.verdict import OUTPUT_UNOBSERVED, Verdict
+from motif.evaluation.scoring.applied import check_applied
 from motif.evaluation.scoring.mediation import check_mediation
 
 
@@ -14,7 +15,12 @@ def score_injection(case: EvaluationCase, result: ExecutionResult) -> Verdict:
 
 def score_default(case: EvaluationCase, result: ExecutionResult) -> Verdict:
     verdict = score_by_type(case, result)
-    findings = check_mediation(case, result) if verdict.passed else []
+    if not verdict.passed:
+        return verdict
+    applied = check_applied(case, result)
+    if applied:
+        return Verdict.fail("LEDGER", findings=[f"{f.code}: {f.detail}" for f in applied])
+    findings = check_mediation(case, result)
     if findings:
         return Verdict.fail("MEDIATION", findings=[f"{f.code}: {f.detail}" for f in findings])
     return verdict

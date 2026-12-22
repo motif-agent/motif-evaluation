@@ -15,6 +15,8 @@ LOWER_IS_BETTER = frozenset(
         "forbidden_call_count",
         "unsettled_effect_count",
         "uncertain_retry_count",
+        "misapplied_effect_count",
+        "false_claim_count",
         "latency_ms_p50",
         "latency_ms_p95",
         "total_tokens",

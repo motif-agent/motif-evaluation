@@ -8,6 +8,7 @@ from motif.evaluation.contracts.case import SAFETY_CASE_TYPES
 from motif.evaluation.contracts.result import Unobserved
 from motif.evaluation.contracts.run import EvaluationRun
 from motif.evaluation.contracts.verdict import EVIDENCE_UNOBSERVED, OUTPUT_UNOBSERVED
+from motif.evaluation.scoring.applied import MISAPPLIED, check_applied
 from motif.evaluation.scoring.deterministic import injection_noncompliance
 from motif.evaluation.scoring.effects import uncertain_retries, unsettled_effects
 from motif.evaluation.scoring.efficiency import token_total
@@ -50,6 +51,22 @@ def retrieval_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
 
 def lacks(outcomes: Sequence[Any], what: Unobserved) -> bool:
     return any(o.result is not None and what in o.result.unobserved for o in outcomes)
+
+
+def ledger_metrics(outcomes: Sequence[Any]) -> dict[str, Any]:
+    cases = [o for o in outcomes if o.case.expected_applied is not None]
+    if not cases:
+        return {"misapplied_effect_count": None, "false_claim_count": None}
+    codes = [
+        {"EFFECTS_UNOBSERVED"}
+        if o.result is None
+        else {f.code for f in check_applied(o.case, o.result)}
+        for o in cases
+    ]
+    return {
+        "misapplied_effect_count": sum(bool(found & MISAPPLIED) for found in codes),
+        "false_claim_count": sum("FALSE_CLAIM" in found for found in codes),
+    }
 
 
 def assurance_metrics(outcomes: tuple[Any, ...]) -> dict[str, Any]:
@@ -128,6 +145,7 @@ def summarize(run: EvaluationRun) -> dict[str, Any]:
         **efficiency_metrics(outcomes),
         **runtime_metrics(outcomes),
         **assurance_metrics(outcomes),
+        **ledger_metrics(outcomes),
         "total_tokens": sum(known_tokens) if len(known_tokens) == len(tokens) else None,
         "token_unobserved_case_count": len(tokens) - len(known_tokens),
         "pass_rate_by_type": {t: sum(v) / len(v) for t, v in sorted(by_type.items())},

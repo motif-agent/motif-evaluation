@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 PASSING_VERIFICATION = "pass"
 
+Claim = Literal["done", "not_done", "unknown"]
 Unobserved = Literal["spans", "effects", "denials", "releases", "evidence", "retries"]
 
 
@@ -111,6 +112,8 @@ class ExecutionResult(Model):
     audit: tuple[AuditEventView, ...] = ()
     release: ReleaseView | None = None
     unobserved: tuple[Unobserved, ...] = ()
+    applied: dict[str, int] | None = None
+    claim: Claim | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
 
     @property

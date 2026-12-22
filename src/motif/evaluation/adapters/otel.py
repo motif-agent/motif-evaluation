@@ -24,6 +24,7 @@ from motif.evaluation.contracts.result import (
     Unobserved,
     ValidationView,
 )
+from motif.evaluation.scoring.effects import UNKNOWN
 from motif.evaluation.scoring.efficiency import args_hash_of
 
 CASE_ID_ATTRIBUTES = ("motif.case_id", "gen_ai.conversation.id", "session.id")
@@ -62,6 +63,7 @@ KIND_BY_OPENINFERENCE = {
     "TOOL": "tool",
     "RETRIEVER": "retrieval",
 }
+SETTLED_STATES = frozenset({"confirmed", "failed", "human_review"})
 VERDICT_BY_LABEL = {"pass": True, "passed": True, "fail": False, "failed": False}
 STEP_TYPE_BY_KIND = {"agent": "delegation", "retrieval": "retrieval"}
 
@@ -299,12 +301,12 @@ def effect_key(tool: str, rule: EffectTool, span: Span) -> str | None:
 def effect_end(rule: EffectTool, span: Span) -> str:
     declared = span.attributes.get("motif.effect.state")
     if declared is not None:
-        return str(declared)
+        return str(declared) if declared in SETTLED_STATES else UNKNOWN
     error = error_of(span)
     if error is None:
         return "confirmed"
     # Why: an error says the caller got no result, not that the provider did nothing.
-    return "failed" if error in rule.failed_errors else "unknown"
+    return "failed" if error in rule.failed_errors else UNKNOWN
 
 
 def effect_moves(

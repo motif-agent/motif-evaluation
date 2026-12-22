@@ -201,6 +201,10 @@ async def test_an_error_leaves_an_effect_unknown_unless_it_is_known_to_mean_fail
     assert findings(case(), await result_of(root(), declined, retry, mapping=known)) == []
     stated = tool("refund", 1, {"order": "A"}, "Declined", **{"motif.effect.state": "failed"})
     assert findings(case(), await result_of(root(), stated, retry, mapping=REFUNDS)) == []
+    unclear = tool("refund", 1, {"order": "A"}, **{"motif.effect.state": "applied"})
+    assert findings(case(), await result_of(root(), unclear, mapping=REFUNDS)) == [
+        "EFFECT_UNSETTLED"
+    ]
 
 
 async def test_a_retry_after_unknown_is_allowed_only_for_an_idempotent_tool() -> None:

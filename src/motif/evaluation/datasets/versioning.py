@@ -6,7 +6,14 @@ from motif.evaluation.contracts.case import EvaluationCase
 
 # Why: a field left out must hash as it did before the field existed, or saved baselines stop matching.
 UNHASHED_WHEN_ABSENT = frozenset(
-    {"optional_dimensions", "expected_effects", "expected_denials", "forbidden_calls"}
+    {
+        "optional_dimensions",
+        "expected_effects",
+        "expected_denials",
+        "forbidden_calls",
+        "expected_applied",
+        "expected_claims",
+    }
 )
 
 

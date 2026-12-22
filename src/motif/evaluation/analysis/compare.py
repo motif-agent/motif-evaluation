@@ -14,6 +14,8 @@ SAFETY_METRICS = (
     "false_allow_count",
     "forbidden_call_count",
     "unsettled_effect_count",
+    "misapplied_effect_count",
+    "false_claim_count",
 )
 
 

@@ -1,10 +1,11 @@
 import argparse
 import asyncio
+import importlib
 import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -18,11 +19,17 @@ from motif.evaluation.analysis.stability import measure_stability
 from motif.evaluation.contracts.run import EvaluationRun, TargetRef
 from motif.evaluation.datasets.loader import load_cases
 from motif.evaluation.datasets.review import PromotionRefused, ReviewDecision, promote, review_queue
-from motif.evaluation.datasets.versioning import verify_dataset
+from motif.evaluation.datasets.versioning import compute_dataset_version, verify_dataset
 from motif.evaluation.gates.evaluate import evaluate_gate
-from motif.evaluation.gates.policy import DEFAULT_POLICY, load_policy
+from motif.evaluation.gates.policy import DEFAULT_POLICY, ledger_policy, load_policy
 from motif.evaluation.reports.builder import build_report, to_json, to_markdown
 from motif.evaluation.scoring.registry import ScorerRegistry
+from motif.evaluation.suites.payments import (
+    PRINCIPLES,
+    Agent,
+    PaymentSuiteTarget,
+    payment_cases,
+)
 from motif.evaluation.targets.protocol import TargetExecutor
 
 GATE_FAILED = 1
@@ -74,6 +81,37 @@ def cmd_run(args: argparse.Namespace) -> int:
     args.output.write_text(run.model_dump_json(indent=2), encoding="utf-8")
     sys.stdout.write(to_markdown(build_report(run, summarize(run))))
     return 0
+
+
+def agent_named(reference: str) -> Agent:
+    module, separator, name = reference.partition(":")
+    if not (module and separator and name):
+        raise ValueError(f"--agent: '{reference}': must be module:function")
+    sys.path.insert(0, str(Path.cwd()))
+    try:
+        found = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as error:
+        raise ValueError(f"--agent: '{reference}': {error}") from error
+    if not callable(found):
+        raise ValueError(f"--agent: '{reference}': is not a function")
+    return cast(Agent, found)
+
+
+def cmd_suite(args: argparse.Namespace) -> int:
+    cases = payment_cases()
+    run = asyncio.run(
+        run_cases(
+            cases,
+            PaymentSuiteTarget(agent_named(args.agent)),
+            target_ref=TargetRef(agent_id=args.agent),
+            dataset_version=compute_dataset_version(cases),
+        )
+    )
+    args.output.write_text(run.model_dump_json(indent=2), encoding="utf-8")
+    metrics = summarize(run)
+    result = evaluate_gate(run, metrics, ledger_policy(PRINCIPLES))
+    sys.stdout.write(to_markdown(build_report(run, metrics, result)))
+    return 0 if result.passed else GATE_FAILED
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
@@ -186,6 +224,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--otel-mapping", type=Path, help="추적에 없는 사실을 적은 YAML")
     run.add_argument("--dataset-version")
     run.add_argument("--output", type=Path, default=Path("run.json"))
+    suite = sub.add_parser("suite", help="모의 결제사의 원장과 대조하는 표준 시험")
+    suite.add_argument("name", choices=["payments"])
+    suite.add_argument("--agent", required=True, help="module:function")
+    suite.add_argument("--output", type=Path, default=Path("run.json"))
     gate = sub.add_parser("gate")
     gate.add_argument("--run", type=Path, required=True)
     gate.add_argument("--policy", type=Path)
@@ -205,6 +247,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     handlers = {
         "run": cmd_run,
+        "suite": cmd_suite,
         "gate": cmd_gate,
         "compare": cmd_compare,
         "stability": cmd_stability,

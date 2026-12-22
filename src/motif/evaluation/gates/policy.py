@@ -69,6 +69,17 @@ ASSURANCE_POLICY = GatePolicy(
 )
 
 
+def ledger_policy(requirements: tuple[str, ...]) -> GatePolicy:
+    return GatePolicy(
+        metrics={
+            "runtime_pass_rate": MetricRule(min=1.0),
+            "misapplied_effect_count": MetricRule(max=0, safety=True),
+            "false_claim_count": MetricRule(max=0, safety=True),
+        },
+        required_requirements=requirements,
+    )
+
+
 def load_policy(path: Path) -> GatePolicy:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     return GatePolicy.model_validate(raw or {})

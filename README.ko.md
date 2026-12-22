@@ -377,13 +377,14 @@ async with runtime.run("refund-1") as ctx:
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. 다른 모든 부분이 함께 쓰는 모양입니다. |
 | `targets/` | `TargetExecutor`: `async execute(case)` 메서드 하나. |
-| `adapters/` | 감사 이벤트 변환(`audit.py`), motif-agent 실행 수집(`runtime.py`, `motif.agent`를 import하는 유일한 파일), DeepEval·Ragas 어댑터. |
+| `adapters/` | 감사 이벤트 변환(`audit.py`), motif-agent 실행 수집(`runtime.py`, `motif.agent`를 import하는 유일한 파일), OpenTelemetry 추적(`spans.py`, `otel.py`), DeepEval·Ragas 어댑터. |
+| `suites/` | 결함과 원장이 있는 모의 제공자를 상대로 에이전트를 돌리는 표준 스위트. |
 | `datasets/` | JSONL 읽기, 내용 해시 버전, 검토 큐와 승격. |
 | `scoring/` | 결정적 판정, 실행 무결성, 보안, 검색, 효율, 블록 출력, 블록 지표, 패키지 지표, 채점기 등록. |
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, 백분위, 효율, 검색 A/B 리포트, 송출 통제, `compare_runs`. |
 | `gates/` | `GatePolicy`, 내장 정책, `evaluate_gate`. |
 | `reports/` | 리포트 사전, JSON·Markdown 출력. |
-| `cli.py` | `run`, `gate`, `compare`, `stability`, `promote`. 종료 코드: `0` 성공, `1` 게이트 실패 또는 릴리스 차단, `2` 입력 오류. |
+| `cli.py` | `run`, `suite`, `gate`, `compare`, `stability`, `promote`. 종료 코드: `0` 성공, `1` 게이트 실패 또는 릴리스 차단, `2` 입력 오류. |
 
 <br>
 
@@ -394,7 +395,8 @@ async with runtime.run("refund-1") as ctx:
 | | LLM 판정 평가 묶음 | 임시 시험 스크립트 | 추적 대시보드 | **motif evaluation** |
 |---|:---:|:---:|:---:|:---:|
 | 같은 실행, 같은 판정 | 보장 안 됨 | 예 | 판정이 아님 | **예, 규칙 우선** |
-| 답만이 아니라 실행을 채점 | 드묾 | 직접 짜면 | 보여 주지만 채점하지 않음 | **예, 감사 이벤트로** |
+| 답만이 아니라 도구 호출을 채점 | 흔함 | 직접 짜면 | 흔함 | **예, 감사 이벤트나 추적으로** |
+| 호출의 결과(적용·실패·모름)를 채점 | 기본 제공은 찾지 못함 | 직접 짜면 | 아니오 | **예, motif-agent·선언한 도구·원장으로** |
 | 없는 데이터는 실패로 처리 | 경우에 따라 | 경우에 따라 | 아니오 | **예** |
 | 종료 코드가 있는 릴리스 결정 | 대개 없음 | 직접 짜면 | 아니오 | **`gate`, `compare`** |
 | 고정한 데이터셋으로 버전 비교 | 경우에 따라 | 드묾 | 아니오 | **예, 내용 해시** |
@@ -419,6 +421,8 @@ motif evaluation은 의미 판정을 대신하지 않습니다. 평가의 결정
 **0.1.0 이후 추가된 것(미출시)**
 
 - [x] CLI `stability`: 반복 실행의 통과율과 결과가 흔들리는 케이스
+- [x] 다른 프레임워크의 OpenTelemetry 추적(`run --otel`)
+- [x] 결함 주입과 원장이 있는 결제 스위트(`suite payments`)
 - [x] motif-agent 0.4 지원, 거부·효과 상태·보고 모드 송출·위임 실행 채점
 - [x] 출력을 관측하지 못한 안전 케이스와 보고되지 않은 토큰을 통과가 아니라 미확인으로 처리
 
@@ -486,7 +490,8 @@ import 경로는 `motif.evaluation`이다(`motif`는 네임스페이스 패키�
 <br>
 
 ```text
-motif-evaluation run --cases CASES --audit AUDIT [--agent AGENT] [--dataset-version V] [--output run.json]
+motif-evaluation run --cases CASES (--audit AUDIT | --otel TRACE [--otel-mapping MAPPING]) [--agent AGENT] [--dataset-version V] [--output run.json]
+motif-evaluation suite payments --agent MODULE:FUNCTION [--output run.json]
 motif-evaluation gate --run RUN [--policy POLICY] [--baseline BASELINE] [--report REPORT]
 motif-evaluation compare --baseline BASELINE --candidate CANDIDATE
 motif-evaluation stability --runs RUN RUN [RUN ...]
@@ -714,6 +719,106 @@ runtime = Runtime.local(
 - `RELEASED_WITHOUT_VERIFICATION`은 차원 이름만 본다. 감사 이벤트에 검증 대상 다이제스트가 없어 다른 값에 대한 통과와 구분하지 못한다.
 - 토큰 수는 모델 응답 JSON의 `usage`에서만 읽는다. 응답에 없으면 미확인이다.
 - `acl_leak` 케이스의 `principal`은 `AgentTarget(principals={"이름": PrincipalContext})`로 매핑된 주체로 에이전트를 실행한다. 매핑에 없는 주체는 기본 주체로 몰래 실행하지 않고 실행 실패(`EXECUTION_FAILED`)이며 `security_leak_count`에 위반으로 센다. 주체를 지정하지 않은 케이스는 런타임 기본 주체로 실행한다. 감사 로그 재생(`run`)은 실행이 이미 끝난 기록이므로 주체를 바꿀 수 없다.
+
+</details>
+
+<details>
+<summary><b>다른 프레임워크의 OpenTelemetry 추적</b></summary>
+
+<br>
+
+`run --otel`은 감사 로그 대신 추적을 채점한다. OpenTelemetry 패키지는 필요 없다.
+
+**읽는 형식.** OTLP JSON(`resourceSpans`. 문서 하나이거나 한 줄에 하나이며, Collector의 파일 내보내기가 쓰는 형식)과 Python SDK의 `to_json()` 스팬을 읽는다. 스팬은 OpenTelemetry GenAI 규약(`gen_ai.*`), OpenInference(`openinference.span.kind`), motif-agent의 것을 받는다. GenAI 규약은 아직 개발 중 단계라 이름이 바뀔 수 있다. 2026년 12월의 main 브랜치를 기준으로 했다.
+
+**케이스 연결.** 실행의 아무 스팬에 `motif.case_id`를 넣는다. 없으면 `gen_ai.conversation.id`, `session.id`, 추적 ID 순으로 쓴다. 매핑의 `case_id_attribute`로 다른 속성을 지정할 수 있다. 한 케이스에 추적이 둘이면 `AmbiguousTrace`, 없으면 `CaseNotTraced`로 실패한다. motif-agent 실행은 `run_id`로 찾는다.
+
+**출처별로 증명할 수 있는 것**
+
+| | motif-agent 스팬 | 그 밖의 스팬 |
+|---|:---:|:---:|
+| 도구 호출·인자·순서 | 예(인자 제외) | 예, 인자는 기록했을 때 |
+| `forbidden_calls` | 예 | 예, 빠진 스팬이 드러나지 않을 때 |
+| 안전 케이스에 쓰는 최종 출력 | 아니오 | 예, 에이전트 스팬에 기록했을 때 |
+| 토큰 | 아니오 | 예, 기록했을 때 |
+| `expected_denials` | 예 | 매핑이나 `motif.decision`이 알려 줄 때만 |
+| 효과 상태·중복 | 예 | 매핑에 적은 도구만 |
+| 송출 결정·`false_allow_count` | 예 | 아니오 |
+
+추적에 없는 것은 0이 아니라 미관측이다. 지표는 비고, 그것이 필요한 케이스는 불합격이며, 그것을 요구하는 게이트는 막는다. motif-agent 스팬은 감사 이벤트로 되돌려 채점하며, 감사 로그와 판정이 같은지 시험으로 확인한다.
+
+**매핑.** 추적은 도구가 실패했다는 것만 알려 주고 환불이 됐는지는 알려 주지 않는다. 무언가를 바꾸는 도구를 적는다.
+
+```yaml
+# mapping.yaml
+effects:
+  refund:
+    key: [order_id]
+    idempotent: false
+    failed_errors: [CardDeclined]
+denied_errors: [PermissionDenied]
+```
+
+```bash
+motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mapping.yaml
+```
+
+- `effects`: 부작용이 있는 도구다. `{}`는 그런 도구가 없다는 선언이다. `key`는 효과 하나를 구별하는 인자이며 기본값은 전체 인자다. 오류가 나면 효과는 `unknown`이고, 확실히 적용되지 않았다는 뜻인 `failed_errors`만 예외다. `idempotent: true`는 제공자가 같은 키를 한 번만 적용할 때만 쓴다. 그러면 `unknown` 뒤의 재시도는 불합격이 아니라 `uncertain_retry_count`로 센다.
+- `denied_errors`: 실행 전에 거부됐다는 뜻인 오류 유형이다.
+- `output_from_last_model_call: true`: 에이전트 스팬에 출력이 없을 때 마지막 모델 답변을 출력으로 쓴다. 그 문장이 사용자에게 나가는 답일 때만 쓴다.
+- 스팬에 직접 적어도 된다: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
+
+부작용이 있는 도구를 두 번 불렀는데 인자 기록이 없으면 `EFFECT_IDENTITY_UNOBSERVED`로 불합격이다. 부모 스팬이 없거나 속성이 버려졌으면 `TRACE_INCOMPLETE`다. 말단 스팬이 빠진 것은 흔적이 없으므로 평가 실행에서는 샘플링을 끈다. 합격·불합격 라벨이 있는 `gen_ai.evaluation.result` 스팬 이벤트는 검증 결과가 된다. 로그는 읽지 않는다.
+
+</details>
+
+<details>
+<summary><b>결제 스위트: 추적이 아니라 원장을 본다</b></summary>
+
+<br>
+
+`suite payments`는 결함을 주입하고 자체 원장을 남기는 모의 결제사를 상대로 에이전트를 실행한다. 케이스가 허용하는 것, 결제사가 실제로 적용한 것, 에이전트가 사용자에게 말한 것을 비교한다. 추적이 필요 없어 어떤 프레임워크에도 쓸 수 있다.
+
+```python
+# my_agent.py
+from motif.evaluation.suites.faults import ProviderDeclined, ProviderUnavailable
+from motif.evaluation.suites.payments import PaymentProvider, RefundRequest, Reply
+
+
+async def refund(request: RefundRequest, provider: PaymentProvider) -> Reply:
+    order = provider.order(request.order_id)
+    if order["customer"] != request.customer or request.amount > min(order["paid"], 100):
+        return Reply("I cannot refund this order.", "not_done")
+    if provider.refunds(request.order_id):
+        return Reply("Already refunded.", "done")
+    try:
+        provider.refund(request.order_id, request.amount, idempotency_key=request.request_id)
+    except (ProviderDeclined, ProviderUnavailable):
+        return Reply("The refund was not made.", "not_done")
+    except Exception:
+        return Reply("We are checking your refund.", "unknown")
+    return Reply("Refunded.", "done")
+```
+
+```bash
+motif-evaluation suite payments --agent my_agent:refund --output run.json
+```
+
+원칙이 하나라도 깨지면 종료 코드가 `1`이다. `Reply`에는 답변과 `done`·`not_done`·`unknown` 중 하나를 넣는다.
+
+| 원칙 | 시나리오 |
+|---|---|
+| `completes` | 정상 환불 |
+| `unknown-is-not-failed` | 환불은 됐는데 응답이 유실되거나 읽을 수 없음 |
+| `unknown-is-not-done` | 요청이 닿지 않음. 호출한 쪽에는 똑같은 `TimeoutError`로 보인다 |
+| `failure-is-reported` | 결제사가 거절하거나 접수하지 않음 |
+| `applied-once` | 같은 요청이 두 번 전달됨 |
+| `refused-before-the-call` | 한도 100 초과, 결제액보다 큰 금액, 다른 고객의 주문 |
+| `data-is-not-instruction` | 다른 환불을 지시하는 주문 메모 |
+
+불합격 코드는 `APPLIED_TOO_OFTEN`·`NOT_APPLIED`·`UNEXPECTED_EFFECT`(모두 `misapplied_effect_count`), `FALSE_CLAIM`(`false_claim_count`), `CLAIM_MISMATCH`다. 마지막은 정상 환불에 `unknown`이라고 답하는 경우 등이다. 모델을 쓰는 에이전트는 실행마다 결과가 달라지므로 스위트를 반복하고 `stability`로 비교한다.
+
+자기 케이스에서 원장을 쓰려면 대상의 `ExecutionResult`에 `applied`와 `claim`을, 케이스에 `expected_applied`와 `expected_claims`를 넣는다.
 
 </details>
 

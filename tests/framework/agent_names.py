@@ -22,6 +22,7 @@ if AGENT_0_4:
     from motif.agent.blocks.sql import SqlPolicy
     from motif.agent.blocks.sql import generate as text_to_sql
     from motif.agent.kernel.audit import audit_record
+    from motif.agent.kernel.effects.errors import DefinitelyNotExecuted
     from motif.agent.kernel.principal import PrincipalContext, PrincipalRef
     from motif.agent.sdk.execution.runs import DEFAULT_PRINCIPAL
     from motif.packs.ko.date import resolve as korean_date
@@ -41,12 +42,14 @@ else:
     from motif.agent.blocks.structured_output import structured_output
     from motif.agent.blocks.text_to_sql import SqlPolicy, text_to_sql
     from motif.agent.core.audit import audit_record
+    from motif.agent.core.effects import DefinitelyNotExecuted
     from motif.agent.core.mediation.principal import PrincipalContext, PrincipalRef
     from motif.agent.sdk.execution.runtime import DEFAULT_PRINCIPAL
 
 __all__ = [
     "AGENT_0_4",
     "DEFAULT_PRINCIPAL",
+    "DefinitelyNotExecuted",
     "ParseRequest",
     "ParserProvider",
     "PrincipalContext",

@@ -36,6 +36,7 @@ jobs:
       - run: uv venv
       - run: >-
           uv pip install -e . pytest pytest-asyncio
+          opentelemetry-sdk opentelemetry-exporter-otlp-proto-common
           "motif-agent[sql] @ ${AGENT_REPOSITORY}"
           "motif-packs @ ${AGENT_REPOSITORY}#subdirectory=packs"
       - run: uv run --no-sync pytest -q

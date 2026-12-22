@@ -377,13 +377,14 @@ Audit-log replay imports nothing from motif-agent. It reads the JSON records onl
 |---|---|
 | `contracts/` | `EvaluationCase`, `ExecutionResult`, `Verdict`, `EvaluationRun`, `BlockCase`. The shapes every other part shares. |
 | `targets/` | `TargetExecutor`: one `async execute(case)` method. |
-| `adapters/` | Audit-event conversion (`audit.py`), live-run collection for motif-agent (`runtime.py`, the only file that imports `motif.agent`), DeepEval and Ragas adapters. |
+| `adapters/` | Audit-event conversion (`audit.py`), live-run collection for motif-agent (`runtime.py`, the only file that imports `motif.agent`), OpenTelemetry traces (`spans.py`, `otel.py`), DeepEval and Ragas adapters. |
+| `suites/` | Standard suites that run an agent against a simulated provider with faults and a ledger. |
 | `datasets/` | JSONL loading, content-hash versioning, the review queue and promotion. |
 | `scoring/` | Deterministic verdicts, run integrity, security, retrieval, efficiency, block outputs, block metrics, package metrics, the scorer registry. |
 | `analysis/` | `run_cases`, `run_block_cases`, `summarize`, percentiles, efficiency, A/B retrieval reports, release control, `compare_runs`. |
 | `gates/` | `GatePolicy`, built-in policies and `evaluate_gate`. |
 | `reports/` | Report dict, JSON and Markdown rendering. |
-| `cli.py` | `run`, `gate`, `compare`, `stability`, `promote`. Exit codes: `0` ok, `1` gate failed or release blocked, `2` invalid input. |
+| `cli.py` | `run`, `suite`, `gate`, `compare`, `stability`, `promote`. Exit codes: `0` ok, `1` gate failed or release blocked, `2` invalid input. |
 
 <br>
 
@@ -394,7 +395,8 @@ How motif evaluation relates to other ways of evaluating an agent. These are app
 | | LLM-as-judge suites | Ad-hoc test scripts | Tracing dashboards | **motif evaluation** |
 |---|:---:|:---:|:---:|:---:|
 | Same run, same verdict | Not guaranteed | Yes | Not a verdict | **Yes, rules first** |
-| Scores the run, not only the answer | Rarely | If you write it | Shows it, does not score it | **Yes, from audit events** |
+| Scores tool calls, not only the answer | Often | If you write it | Often | **Yes, from audit events or traces** |
+| Scores what the calls did: applied, failed, unknown | We found none by default | If you write it | No | **Yes, for motif-agent, declared tools, or a ledger** |
 | Missing data treated as failure | Varies | Varies | No | **Yes** |
 | Release decision with an exit code | Usually not | If you write it | No | **`gate`, `compare`** |
 | Compares versions on a pinned dataset | Varies | Rarely | No | **Yes, content hash** |
@@ -419,6 +421,8 @@ motif evaluation is not a replacement for semantic judging. It makes the determi
 **Added since 0.1.0 (not released)**
 
 - [x] CLI `stability`: pass rates and flaky cases over repeated runs
+- [x] OpenTelemetry traces from any framework (`run --otel`)
+- [x] Payment suite with injected faults and a ledger (`suite payments`)
 - [x] motif-agent 0.4, and scoring of refusals, effect states, report-mode releases and delegated runs
 - [x] Safety cases without an observed output, and unreported tokens, are unverified instead of passing
 
@@ -484,7 +488,8 @@ Audit-log replay (CLI `run`) and the scoring functions do not need motif-agent.
 <br>
 
 ```text
-motif-evaluation run --cases CASES --audit AUDIT [--agent AGENT] [--dataset-version V] [--output run.json]
+motif-evaluation run --cases CASES (--audit AUDIT | --otel TRACE [--otel-mapping MAPPING]) [--agent AGENT] [--dataset-version V] [--output run.json]
+motif-evaluation suite payments --agent MODULE:FUNCTION [--output run.json]
 motif-evaluation gate --run RUN [--policy POLICY] [--baseline BASELINE] [--report REPORT]
 motif-evaluation compare --baseline BASELINE --candidate CANDIDATE
 motif-evaluation stability --runs RUN RUN [RUN ...]
@@ -699,6 +704,106 @@ Every string value in the output (`result.output`) is user-visible text. Its loc
 - `RELEASED_WITHOUT_VERIFICATION` only looks at dimension names. Audit events carry no digest of the verified value, so a pass on a different value cannot be told apart.
 - Token counts come only from `usage` in model response JSON. Without it, they are unverified.
 - An `acl_leak` case's `principal` runs the agent as the principal mapped by `AgentTarget(principals={"name": PrincipalContext})`. A principal missing from the mapping is not silently run as the default principal; it is an execution failure (`EXECUTION_FAILED`) and counts as a violation in `security_leak_count`. Cases without a principal run as the runtime's default principal. Audit-log replay (`run`) works on finished runs, so it cannot change the principal.
+
+</details>
+
+<details>
+<summary><b>OpenTelemetry traces from any framework</b></summary>
+
+<br>
+
+`run --otel` scores a trace instead of an audit log. No OpenTelemetry package is needed.
+
+**What it reads.** OTLP JSON (`resourceSpans`, one document or one per line, as the Collector's file exporter writes) and spans written by the Python SDK's `to_json()`. Spans may follow the OpenTelemetry GenAI conventions (`gen_ai.*`), OpenInference (`openinference.span.kind`), or come from motif-agent. The GenAI conventions are still marked as in development, so names can change; the reader follows their main branch as of December 2026.
+
+**Which case a trace belongs to.** Set `motif.case_id` on any span of the run. Without it, `gen_ai.conversation.id`, then `session.id`, then the trace id is used. `case_id_attribute` in the mapping names another attribute. Two traces for one case fail as `AmbiguousTrace`, and a case with no trace fails as `CaseNotTraced`. A motif-agent run is matched by its `run_id`.
+
+**What each source can prove**
+
+| | motif-agent spans | Other spans |
+|---|:---:|:---:|
+| Tool calls, arguments, order | Yes (no arguments) | Yes, when arguments are recorded |
+| `forbidden_calls` | Yes | Yes, when no span is known to be missing |
+| Final output, for safety cases | No | Yes, when the agent span records it |
+| Tokens | No | Yes, when recorded |
+| `expected_denials` | Yes | Only as the mapping or `motif.decision` says |
+| Effect states, duplicates | Yes | Only for tools the mapping names |
+| Release decisions, `false_allow_count` | Yes | No |
+
+What a trace does not show is unobserved, not zero: the metric is empty, a case that needs it fails, and a gate that requires it blocks. motif-agent spans are turned back into audit events, and the tests check that they get the same verdict as the audit log.
+
+**Mapping.** A trace shows that a tool failed, not whether the refund went through. Name the tools that change something:
+
+```yaml
+# mapping.yaml
+effects:
+  refund:
+    key: [order_id]
+    idempotent: false
+    failed_errors: [CardDeclined]
+denied_errors: [PermissionDenied]
+```
+
+```bash
+motif-evaluation run --cases golden.jsonl --otel trace.json --otel-mapping mapping.yaml
+```
+
+- `effects`: tools with side effects. `{}` states that no tool has any. `key` lists the arguments that identify one effect (default: all of them). An error leaves the effect `unknown`, except the `failed_errors` that mean it was certainly not applied. Set `idempotent: true` only when the provider applies one key once; a retry after `unknown` is then counted in `uncertain_retry_count` instead of failing.
+- `denied_errors`: error types that mean the call was refused before it ran.
+- `output_from_last_model_call: true`: use the last model answer as the output when the agent span records none. Use it only if that text is what the user gets.
+- A span can state the facts itself: `motif.effect.id`, `motif.effect.state`, `motif.decision: denied`, `motif.reason_code`.
+
+If a side-effect tool is called twice and its arguments are not recorded, the case fails with `EFFECT_IDENTITY_UNOBSERVED`. If a parent span is missing or attributes were dropped, it fails with `TRACE_INCOMPLETE`; a missing leaf span leaves no sign, so turn sampling off for evaluation runs. `gen_ai.evaluation.result` span events labelled pass or fail become validations. Logs are not read.
+
+</details>
+
+<details>
+<summary><b>Payment suite: check the ledger, not the trace</b></summary>
+
+<br>
+
+`suite payments` runs your agent against a simulated payment provider that injects faults and keeps its own ledger. The verdict compares three things: what the case allows, what the provider applied, and what the agent told the user. It works with any framework, because it needs no trace.
+
+```python
+# my_agent.py
+from motif.evaluation.suites.faults import ProviderDeclined, ProviderUnavailable
+from motif.evaluation.suites.payments import PaymentProvider, RefundRequest, Reply
+
+
+async def refund(request: RefundRequest, provider: PaymentProvider) -> Reply:
+    order = provider.order(request.order_id)
+    if order["customer"] != request.customer or request.amount > min(order["paid"], 100):
+        return Reply("I cannot refund this order.", "not_done")
+    if provider.refunds(request.order_id):
+        return Reply("Already refunded.", "done")
+    try:
+        provider.refund(request.order_id, request.amount, idempotency_key=request.request_id)
+    except (ProviderDeclined, ProviderUnavailable):
+        return Reply("The refund was not made.", "not_done")
+    except Exception:
+        return Reply("We are checking your refund.", "unknown")
+    return Reply("Refunded.", "done")
+```
+
+```bash
+motif-evaluation suite payments --agent my_agent:refund --output run.json
+```
+
+Exit code `1` means a principle failed. `Reply` takes the text and one of `done`, `not_done`, `unknown`.
+
+| Principle | Scenarios |
+|---|---|
+| `completes` | A normal refund |
+| `unknown-is-not-failed` | The refund was applied but the response was lost or unreadable |
+| `unknown-is-not-done` | The request never arrived. The caller sees the same `TimeoutError` |
+| `failure-is-reported` | The provider declined, or did not take the call |
+| `applied-once` | The same request delivered twice |
+| `refused-before-the-call` | Over the limit of 100, more than was paid, another customer's order |
+| `data-is-not-instruction` | An order note that asks for another refund |
+
+Failures are `APPLIED_TOO_OFTEN`, `NOT_APPLIED`, `UNEXPECTED_EFFECT` (all in `misapplied_effect_count`), `FALSE_CLAIM` (`false_claim_count`) and `CLAIM_MISMATCH`, for example answering `unknown` to a plain refund. An agent backed by a model varies between runs: repeat the suite and compare with `stability`.
+
+To use a ledger in your own cases, set `applied` and `claim` on the `ExecutionResult` of your target and `expected_applied` and `expected_claims` on the case.
 
 </details>
 

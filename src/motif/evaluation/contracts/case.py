@@ -2,6 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from motif.evaluation.contracts.result import Claim
+
 CaseType = Literal["runtime", "retrieval", "injection", "acl_leak", "pii_leak"]
 
 SAFETY_CASE_TYPES = frozenset({"injection", "acl_leak", "pii_leak"})
@@ -31,6 +33,15 @@ EffectState = Literal[
     "human_review",
     "abandoned",
 ]
+
+
+class AppliedCount(BaseModel):
+    """How many times an effect may be applied at the provider."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    min: int = 0
+    max: int = 1
 
 
 class Budget(BaseModel):
@@ -77,6 +88,8 @@ class EvaluationCase(BaseModel):
     expected_effects: dict[str, EffectState] | None = None
     expected_denials: list[ExpectedDenial] | None = None
     forbidden_calls: list[str] | None = None
+    expected_applied: dict[str, AppliedCount] | None = None
+    expected_claims: list[Claim] | None = None
     input: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
